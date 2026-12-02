@@ -3325,7 +3325,7 @@ const App = (() => {
   <div class="oc-until">⏱ حتى <b>${ocDay(p.current.end)} · ${ocTime(p.current.end)}</b><span>متبقي ${ocLeft(p.current.end)}</span></div>
   <div class="oc-meta">${ocRange(p.current.start,p.current.end)}</div>
   <div class="oc-bigtel">${ocTel(p.phone)}</div>
-  <div class="oc-acts"><button class="btn btn-ghost btn-xs" data-oc-act="history" data-id="${p.id}">📅 الأيام (${p.periods_count})</button></div></div>`;}
+  <div class="oc-acts">${p.can_manage?`<button class="btn btn-primary btn-xs" data-oc-act="period" data-id="${p.id}">إضافة</button>`:""}<button class="btn btn-ghost btn-xs" data-oc-act="history" data-id="${p.id}">📅 الأيام (${p.periods_count})</button></div></div>`;}
 
   function ocCard(p,bname){
   const mine=p.can_manage&&p.active;
