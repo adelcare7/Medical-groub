@@ -940,6 +940,8 @@ const LocalDB = (() => {
   //  الاستدعاءات (طلب/تواصل/تأكيد/اعتذار/سجل) والتقارير أُوقفت: لا تُقرأ ولا تُكتب من أي مسار.
   //  الكود والبيانات المخزَّنة (oncall_calls) باقيان كما هما بلا حذف، وتشغيلها مجدداً بتغيير هذا الثابت.
   const OC_CALLS_ON = false;
+  const OC_MAX_DAY_ROWS = 62;  // أقصى عدد تواريخ منفصلة في طلب واحد
+  const OC_DATE_SPAN = 400;    // التاريخ المنفرد لا يبعد عن اليوم أكثر من هذا (يلتقط خطأ السنة)
   const OC_MAX_DAYS = 31;      // الافتراضي؛ يُعدَّل من إعدادات الأون كول. سقف يلتقط خطأ السنة
   const OC_STATE_AR = { scheduled:"لم يبدأ", active:"متاح الآن", ended:"انتهى", cancelled:"ملغى", none:"بلا فترة" };
   //  مفاتيح الحالة محفوظة كما هي في البيانات؛ التسمية وحدها تتغيّر: none هي «طلب استدعاء».
@@ -1405,6 +1407,33 @@ const LocalDB = (() => {
       const person = personById(b.person_id); if (!person) fail(404, "الشخص غير موجود");
       needManage(person.branch_id);
       if (person.active === false) fail(409, "الشخص موقوف — أعد تفعيله قبل إضافة فترة");
+      if (b.days !== undefined) {
+        //  تواريخ منفصلة، لكلٍّ وقتا بدايته ونهايته: كلها أو لا شيء، والأيام بينها لا تُحتسب أبداً.
+        if (!Array.isArray(b.days) || !b.days.length) fail(400, "أضف تاريخاً واحداً على الأقل");
+        if (b.days.length > OC_MAX_DAY_ROWS) fail(400, `أكثر من ${OC_MAX_DAY_ROWS} تاريخاً في طلب واحد`);
+        const notes = String(b.notes || "").trim();
+        if (notes.length > 300) fail(400, "الملاحظات طويلة — 300 حرف كحد أقصى");
+        const today = _ocMin(nowTS.slice(0, 10) + "T00:00"), wins = [];
+        b.days.forEach((d, i) => {
+          const r = d || {}, w = _ocWindows(r.date, r.date, r.time_from, r.time_to, _ocMaxDays(db));
+          if (!w.ok) fail(400, `التاريخ ${i + 1}: ${w.msg.replace("من تاريخ غير صالح", "التاريخ غير صالح").replace("إلى تاريخ غير صالح", "التاريخ غير صالح")}`);
+          if (Math.abs((_ocMin(r.date + "T00:00") - today) / 1440) > OC_DATE_SPAN) fail(400, `التاريخ ${r.date} بعيد جداً عن اليوم — تحقق من السنة`);
+          wins.push(w.windows[0]);
+        });
+        wins.forEach((x, i) => {
+          const c = _ocFindOverlap(periods(), person.id, x.start, x.end, null); if (c) fail(409, `يوم ${x.date}: ${clash(c)}`);
+          const o = wins.slice(0, i).find(y => _ocMin(y.start) < _ocMin(x.end) && _ocMin(x.start) < _ocMin(y.end));
+          if (o) fail(409, `يوم ${x.date}: يتعارض مع يوم ${o.date} المضاف في الطلب نفسه`);
+        });
+        ensure();
+        const ids = [];
+        wins.forEach(x => {
+          const rec = { id: idFn(db, "oncall_periods"), person_id: person.id, start: x.start, end: x.end, notes, cancelled: false, createdAt: Date.now(), createdBy: who, ...stamp() };
+          db.oncall_periods.push(rec); ids.push(rec.id);
+        });
+        wr("إضافة فترة أون كول", ids[0], `إضافة ${ids.length} تاريخاً لـ "${nameOf(person)}": ${wins.map(x => `${x.date} ${x.start.slice(11)}←${x.end.slice(11)}`).join("، ")}`, person.branch_id);
+        return { ok: true, id: ids[0], ids, count: ids.length };
+      }
       if (b.date_from !== undefined || b.date_to !== undefined || b.time_from !== undefined || b.time_to !== undefined) {
         //  فترة بتواريخ وساعات: كلها أو لا شيء — أي يوم متعارض يرفض الطلب كاملاً بلا إضافة جزئية
         const w = _ocWindows(b.date_from, b.date_to !== undefined ? b.date_to : b.date_from, b.time_from, b.time_to, _ocMaxDays(db));
