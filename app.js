@@ -251,7 +251,7 @@ const App = (() => {
     {key:"settings_access",label:"الوصول للإعدادات"},
     {key:"users_manage",label:"إدارة المستخدمين"},
     {key:"audit_view",label:"عرض سجل العمليات"},
-    {key:"oncall_manage",label:"إدارة الأون كول: إضافة الأطباء والتمريض وتعديل بياناتهم وأوقاتهم وأيام توفرهم (ضمن فروع المستخدم)"},
+    {key:"oncall_manage",label:"إدارة أون كول الزيارات المنزلية: إضافة الأطباء والتمريض وتعديل بياناتهم وأوقاتهم وأيام توفرهم (ضمن فروع المستخدم)"},
   ];
   const hasPerm = (u, perm) => { if(!u||!u.auth) return false; const p=u.permissions||[]; return p.includes("*")||p.includes(perm); };
   const can = (perm) => hasPerm(state.user, perm);
@@ -680,12 +680,12 @@ const App = (() => {
   const NAV=[
     {id:"dashboard",ico:"🏠",label:"دوام الفروع"},
     {id:"doctors",ico:"🩺",label:"الممارسون"},
-    {id:"oncall",ico:"📟",label:"الأون كول (On-Call)"},
+    {id:"oncall",ico:"📟",label:"أون كول الزيارات المنزلية"},
   ];
   const MNAV_ITEMS=[
     {id:"dashboard",ico:"🏠",label:"الرئيسية"},
     {id:"doctors",ico:"🩺",label:"الممارسون"},
-    {id:"oncall",ico:"📟",label:"الأون كول"},
+    {id:"oncall",ico:"📟",label:"أون كول الزيارات"},
   ];
 
   function shell(contentHTML){
@@ -3388,7 +3388,7 @@ const App = (() => {
   <div class="field"><label>ملاحظات (اختياري)</label><textarea id="oc-notes" rows="2">${esc(p?p.notes:"")}</textarea></div>
   ${p?`<label class="oc-chk"><input type="checkbox" id="oc-active" ${p.active?"checked":""}> نشط — إلغاء التحديد يوقفه عن القوائم مع بقاء سجله وفتراته</label>`:`<div class="oc-hint">بعد الحفظ تُفتح نافذة تحديد أوقات الأون كول لهذا الشخص.</div>`}
   <div id="oc-ferr" class="oc-ferr" style="display:none"></div></form>`;
-  openModal({title:p?`تعديل — ${p.name}`:"إضافة إلى الأون كول",bodyHTML:body,footHTML:ocFoot(),onMount:(m)=>{
+  openModal({title:p?`تعديل — ${p.name}`:"إضافة إلى أون كول الزيارات المنزلية",bodyHTML:body,footHTML:ocFoot(),onMount:(m)=>{
   m.querySelector("[data-oc-close]").onclick=closeModal;
   const k=m.querySelector("#oc-kind");if(k)k.onclick=(e)=>{const b=e.target.closest("[data-k]");if(!b)return;kind=b.dataset.k;k.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));};
   m.querySelector("#oc-save").onclick=async(ev)=>{const v=(sel)=>m.querySelector(sel).value;
@@ -3399,8 +3399,44 @@ const App = (() => {
   try{const r=await api("/oncall/people",{method:"POST",body:b});closeModal();toast("✅ تمت الإضافة — حدّد الآن أوقات الأون كول","ok");await go("oncall");setTimeout(()=>ocPeriodForm(r.id,null),260);}  // بعد انتهاء إغلاق النافذة (150ms) وإلا مسحها closeModal
   catch(e){ocFormErr(m,e.message||"تعذّر الحفظ");btn.disabled=false;}};}});}
 
-  // ── فترة أون كول (إضافة / تعديل / تمديد / إلغاء) ──
+  // ── فترة أون كول جديدة: من تاريخ / إلى تاريخ / من الساعة / إلى الساعة ──
+  // «من 5 إلى 10 ديسمبر يومياً من 8م إلى 8ص»: يفكّها LocalDB إلى نافذة لكل يوم (تعبر منتصف الليل
+  // إذا كانت «إلى الساعة» ≤ «من الساعة») وتُحسب «متاح الآن» عليها. يمكن إضافة أكثر من فترة للشخص.
   function ocPeriodForm(personId,periodId){
+  if(periodId)return ocPeriodEdit(personId,periodId);
+  const p=ocFindPerson(personId),today=ocData.oc.now.slice(0,10),cap=ocData.oc.max_days||OC.maxDays;
+  const presets=[["08:00","16:00","☀️ 8ص ← 4م"],["16:00","00:00","🌆 4م ← 12ص"],["20:00","08:00","🌙 8م ← 8ص"],["20:00","04:00","🌙 8م ← 4ص"],["08:00","08:00","24 ساعة"]];
+  const body=`<form id="ocf"><div class="oc-who"><b>${esc(p.name)}</b> · ${esc(p.title||"")}</div>
+  <div class="grid2"><div class="field"><label>من تاريخ *</label><input type="date" id="oc-df" value="${esc(today)}"></div>
+  <div class="field"><label>إلى تاريخ *</label><input type="date" id="oc-dt" value="${esc(today)}"></div></div>
+  <div class="grid2"><div class="field"><label>من الساعة *</label><input type="time" id="oc-tf" value="20:00"></div>
+  <div class="field"><label>إلى الساعة *</label><input type="time" id="oc-tt" value="08:00"></div></div>
+  <div class="oc-chips">${presets.map(([a,b,l])=>`<button type="button" class="chip" data-a="${a}" data-b="${b}">${l}</button>`).join("")}</div>
+  <div class="oc-hint">تُطبَّق الساعتان على كل يوم من التاريخين. إذا كانت «إلى الساعة» قبل «من الساعة» (مثل 8م ← 8ص) تمتد كل نافذة إلى اليوم التالي. أقصى نطاق ${cap} يوماً.</div>
+  <div id="oc-pinfo" class="oc-pinfo"></div>
+  <div class="field"><label>ملاحظات (اختياري)</label><textarea id="oc-pnotes" rows="2"></textarea></div>
+  <div id="oc-ferr" class="oc-ferr" style="display:none"></div></form>`;
+  openModal({title:"إضافة فترة أون كول",bodyHTML:body,footHTML:ocFoot(),onMount:(m)=>{
+  m.querySelector("[data-oc-close]").onclick=closeModal;
+  const q=(id)=>m.querySelector(id),DF=q("#oc-df"),DT=q("#oc-dt"),TF=q("#oc-tf"),TT=q("#oc-tt"),box=q("#oc-pinfo"),save=q("#oc-save");
+  let W=null;
+  const upd=()=>{const w=OC.windows(DF.value,DT.value,TF.value,TT.value,cap);W=null;let html="",bad=false;
+  if(!w.ok){html=`⚠️ ${esc(w.msg)}`;bad=true;}
+  else{const a=w.windows[0],z=w.windows[w.windows.length-1];
+  html=`📅 <b>${w.days} ${w.days===1?"يوم":"أيام"}</b> · يومياً من <b>${ocTime(a.start)}</b> إلى <b>${ocTime(a.end)}</b>${w.overnight?" · 🌙 تمتد إلى اليوم التالي":""}
+  <div class="oc-muted">أول نافذة: ${ocRange(a.start,a.end)}${w.days>1?`<br>آخر نافذة: ${ocRange(z.start,z.end)}`:""}</div>`;
+  const mine=ocPeriodsOf(personId),c=w.windows.map(x=>({x,c:OC.findOverlap(mine,personId,x.start,x.end,null)})).find(r=>r.c);
+  if(c){html+=`<div class="oc-conf">⛔ يوم ${ocDay(c.x.date+"T00:00")}: تتعارض مع فترة قائمة لنفس الشخص: ${ocRange(c.c.start,c.c.end)}</div>`;bad=true;}
+  else W=w;}
+  box.innerHTML=html;box.classList.toggle("bad",bad);save.disabled=bad;};
+  DF.oninput=()=>{if(DF.value&&DT.value<DF.value)DT.value=DF.value;upd();};DT.oninput=TF.oninput=TT.oninput=upd;
+  m.querySelectorAll(".oc-chips .chip").forEach(c=>c.onclick=()=>{TF.value=c.dataset.a;TT.value=c.dataset.b;upd();});
+  upd();
+  save.onclick=(ev)=>{if(!W)return;ocSend(m,ev.currentTarget,"/oncall/periods","POST",{person_id:personId,date_from:DF.value,date_to:DT.value,time_from:TF.value,time_to:TT.value,notes:q("#oc-pnotes").value},
+  `✅ تمت إضافة الفترة (${W.days} ${W.days===1?"يوم":"أيام"})`);};}});}
+
+  // ── تعديل نافذة واحدة (تمديد / إنهاء / إلغاء) — بتاريخ ووقت دقيقين ──
+  function ocPeriodEdit(personId,periodId){
   const p=ocFindPerson(personId),per=periodId?ocData.oc.periods.find(x=>x.id==periodId):null,st=per?per.state:null;
   const timesLocked=st==="ended"||st==="cancelled",startLocked=timesLocked||st==="active";
   const s0=per?per.start:ocRoundUp(ocData.oc.now),e0=per?per.end:ocFromMin(OC.minutes(s0)+12*60);
@@ -3445,17 +3481,27 @@ const App = (() => {
   function ocHistory(personId){
   const p=ocFindPerson(personId),pers=ocPeriodsOf(personId).sort((a,b)=>a.start<b.start?1:-1);
   const cnt=(s)=>pers.filter(x=>x.state===s).length;
+  // الفترات اليومية (من تاريخ إلى تاريخ): سطر لكل سلسلة مع إلغاء أيامها القادمة دفعة واحدة
+  const sers={};pers.forEach(x=>{if(x.series_id)(sers[x.series_id]=sers[x.series_id]||[]).push(x);});
+  const serHTML=Object.keys(sers).sort((a,b)=>b-a).map(id=>{const l=sers[id],d=l[0].series||{},up=l.filter(x=>x.state==="scheduled").length;
+  return `<div class="oc-per ${up?"scheduled":"ended"}"><div><div class="oc-per-r">📅 من ${ocDay(d.date_from+"T00:00")} إلى ${ocDay(d.date_to+"T00:00")} · يومياً ${ocTime(d.date_from+"T"+d.time_from)} ← ${ocTime(d.date_from+"T"+d.time_to)}</div>
+  <div class="oc-muted">${l.length} ${l.length===1?"يوم":"أيام"} · ${up} لم يبدأ${l.filter(x=>x.state==="cancelled").length?` · ${l.filter(x=>x.state==="cancelled").length} ملغى`:""}</div></div>
+  <div class="oc-per-s">${p.can_manage&&up?`<button class="btn btn-ghost btn-xs" data-sercancel="${id}">إلغاء الأيام القادمة (${up})</button>`:""}</div></div>`;}).join("");
   const rows=pers.map(x=>`<div class="oc-per ${x.state}"><div><div class="oc-per-r">${ocRange(x.start,x.end)}</div>
   <div class="oc-muted">${ocDur(x.start,x.end)}${x.notes?` · ${esc(x.notes)}`:""}${x.state==="cancelled"?` · أُلغيت${x.cancel_reason?`: ${esc(x.cancel_reason)}`:""}`:""}</div></div>
   <div class="oc-per-s">${ocBadge(x.state)}${p.can_manage?`<button class="btn btn-ghost btn-xs" data-per="${x.id}">${x.state==="ended"||x.state==="cancelled"?"عرض":"✎ تعديل"}</button>`:""}</div></div>`).join("");
   openModal({title:`فترات الأون كول — ${p.name}`,wide:true,bodyHTML:`<div class="oc-who">${esc(p.title||"")} · ${esc((ocData.branches.find(b=>b.id===p.branch_id)||{}).name||"")}
    · ${pers.length} فترة (${cnt("active")} جارية · ${cnt("scheduled")} مجدولة · ${cnt("ended")} منتهية · ${cnt("cancelled")} ملغاة)</div>
+  ${serHTML?`<div class="oc-h">الفترات اليومية</div>${serHTML}<div class="oc-h">كل الأيام</div>`:""}
   ${rows||`<div class="empty"><div class="big">🗓</div>لا فترات مسجّلة بعد</div>`}
   <div class="oc-hint" style="margin-top:10px">السجل محفوظ دائماً: الفترات المنتهية لا تُحذف، والملغاة تبقى بحالتها.</div>`,
   footHTML:`<button class="btn btn-ghost" data-oc-close>إغلاق</button>${p.can_manage&&p.active?`<button class="btn btn-primary" id="oc-hadd">＋ فترة جديدة</button>`:""}`,
   onMount:(m)=>{m.querySelector("[data-oc-close]").onclick=closeModal;
   const a=m.querySelector("#oc-hadd");if(a)a.onclick=()=>ocPeriodForm(personId,null);
-  m.querySelectorAll("[data-per]").forEach(b=>b.onclick=()=>ocPeriodForm(personId,+b.dataset.per));}});}
+  m.querySelectorAll("[data-per]").forEach(b=>b.onclick=()=>ocPeriodForm(personId,+b.dataset.per));
+  m.querySelectorAll("[data-sercancel]").forEach(b=>b.onclick=async()=>{const r=prompt("سبب الإلغاء (اختياري):");if(r===null)return;
+  b.disabled=true;try{const x=await api(`/oncall/periods/series/${b.dataset.sercancel}/cancel`,{method:"POST",body:{reason:r}});closeModal();toast(`✅ أُلغي ${x.cancelled} يوماً قادماً — تبقى في السجل`,"ok");go(state.route);}
+  catch(e){toast("❌ "+e.message,"err");b.disabled=false;}});}});}
 
   // ── الإعدادات ──
   async function ocPut(path,body,okMsg){try{await api(path,{method:"PUT",body});if(okMsg)toast(okMsg,"ok");return true;}catch(e){toast("❌ "+e.message,"err");return false;}}
@@ -3539,10 +3585,10 @@ const App = (() => {
   if(!tabs.some(t=>t[0]===ocS.tab))ocS.tab="now";
   $("#content").innerHTML=`${sizeWarn}
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-  <div><div class="page-title">الأون كول (On-Call)</div><div class="page-sub" id="oc-sub"></div></div>
+  <div><div class="page-title">أون كول الزيارات المنزلية</div><div class="page-sub" id="oc-sub"></div></div>
   <div style="display:flex;gap:8px;align-items:center">${ocManageBranches(branches).length?'<button class="btn btn-primary btn-sm" id="oc-add">＋ إضافة</button>':""}
   ${oc.perms.manage?'<button class="icon-btn" id="go-ocset" title="إعدادات الأون كول" style="font-size:18px">⚙️</button>':""}</div></div>
-  <div class="oc-note-top">الأون كول منفصل عن جداول الدوام: كون الشخص «متاح الآن» يعني أن اليوم والساعة الحاليين داخل فترة أون كول مسجّلة له، لا أنه موجود في الفرع أو على رأس الدوام.</div>
+  <div class="oc-note-top">🏠 <b>خاص بخدمة الزيارات المنزلية فقط</b> — الأطباء والتمريض المتاحون حالياً لزيارة المرضى في منازلهم وأرقام التواصل معهم. ليس لدوام الفروع ولا لأي خدمة أخرى: «متاح الآن» لا يعني أنه موجود في الفرع.</div>
   <div class="tabs" id="oc-tabs" style="margin:14px 0">${tabs.map(([k,l])=>`<button class="tab ${ocS.tab===k?"on":""}" data-tab="${k}">${l}</button>`).join("")}</div>
   <div id="oc-body"></div>`;
   ocHeaderCounts();
@@ -3616,7 +3662,7 @@ const App = (() => {
   const tabs=[["perms","🔐 الصلاحيات"],["general","⚙️ إعدادات الفترات"]];
   $("#content").innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap">
-  <div><div class="page-title">إعدادات الأون كول</div><div class="page-sub">الصلاحيات · إعدادات الفترات</div></div>
+  <div><div class="page-title">إعدادات أون كول الزيارات المنزلية</div><div class="page-sub">الصلاحيات · إعدادات الفترات</div></div>
   <button class="btn btn-ghost btn-sm" id="ocs-exit">← العودة للأون كول</button></div>
   <div class="tabs" id="ocs-tabs" style="margin-bottom:16px">${tabs.map(([k,l])=>`<button class="tab ${ocS.sub===k?"on":""}" data-tab="${k}">${l}</button>`).join("")}</div>
   <div id="oc-body"></div>`;

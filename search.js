@@ -974,6 +974,29 @@ const LocalDB = (() => {
     return `${dt.getUTCFullYear()}-${p(dt.getUTCMonth() + 1)}-${p(dt.getUTCDate())}`;
   }
 
+  //  فترة بنطاق تواريخ ونافذة يومية: «من 5 إلى 10 ديسمبر، يومياً من 8م إلى 8ص».
+  //  تُفكّ إلى نافذة لكل يوم (بداية ونهاية كاملتين)، فتبقى حالة «متاح الآن» والتداخل
+  //  وكل الحسابات على النوافذ نفسها بلا أي منطق ثانٍ. إذا كانت «إلى الساعة» ≤ «من الساعة»
+  //  فالنافذة تعبر منتصف الليل وتنتهي في اليوم التالي (8م ← 8ص)، والتساوي = 24 ساعة.
+  function _ocWindows(df, dt, tf, tt, maxDays) {
+    const dOk = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d == null ? "" : d)) && _ocMin(d + "T00:00") !== null;
+    const tOk = t => /^\d{2}:\d{2}$/.test(String(t == null ? "" : t)) && _ocMin("2000-01-01T" + t) !== null;
+    if (!dOk(df)) return { ok: false, msg: "من تاريخ غير صالح" };
+    if (!dOk(dt)) return { ok: false, msg: "إلى تاريخ غير صالح" };
+    if (!tOk(tf)) return { ok: false, msg: "من الساعة غير صالحة" };
+    if (!tOk(tt)) return { ok: false, msg: "إلى الساعة غير صالحة" };
+    const days = (_ocMin(dt + "T00:00") - _ocMin(df + "T00:00")) / 1440 + 1;
+    if (days < 1) return { ok: false, msg: "«إلى تاريخ» لا يسبق «من تاريخ»" };
+    const cap = maxDays || OC_MAX_DAYS;
+    if (days > cap) return { ok: false, msg: `نطاق التواريخ أطول من ${cap} يوماً — تحقق من التاريخ` };
+    const overnight = tt <= tf, windows = [];
+    for (let i = 0; i < days; i++) {
+      const d = _ocAddDays(df, i);
+      windows.push({ date: d, start: d + "T" + tf, end: (overnight ? _ocAddDays(d, 1) : d) + "T" + tt });
+    }
+    return { ok: true, windows, days, overnight };
+  }
+
   //  حالة الفترة الآن. البداية شاملة والنهاية غير شاملة: عند 08:00 بالضبط
   //  تنتهي فترة (…→08:00) وتبدأ التالية (08:00→…) بلا فجوة ولا تداخل.
   //  بيانات تالفة ⇒ null: لا نخمّن حالة.
@@ -1382,6 +1405,24 @@ const LocalDB = (() => {
       const person = personById(b.person_id); if (!person) fail(404, "الشخص غير موجود");
       needManage(person.branch_id);
       if (person.active === false) fail(409, "الشخص موقوف — أعد تفعيله قبل إضافة فترة");
+      if (b.date_from !== undefined || b.date_to !== undefined || b.time_from !== undefined || b.time_to !== undefined) {
+        //  فترة بتواريخ وساعات: كلها أو لا شيء — أي يوم متعارض يرفض الطلب كاملاً بلا إضافة جزئية
+        const w = _ocWindows(b.date_from, b.date_to !== undefined ? b.date_to : b.date_from, b.time_from, b.time_to, _ocMaxDays(db));
+        if (!w.ok) fail(400, w.msg);
+        const notes = String(b.notes || "").trim();
+        if (notes.length > 300) fail(400, "الملاحظات طويلة — 300 حرف كحد أقصى");
+        for (const x of w.windows) { const c = _ocFindOverlap(periods(), person.id, x.start, x.end, null); if (c) fail(409, `يوم ${x.date}: ${clash(c)}`); }
+        ensure();
+        const dTo = b.date_to !== undefined ? b.date_to : b.date_from;
+        let sid = null; const ids = [];
+        w.windows.forEach(x => {
+          const rec = { id: idFn(db, "oncall_periods"), person_id: person.id, start: x.start, end: x.end, notes, cancelled: false, createdAt: Date.now(), createdBy: who, ...stamp() };
+          if (w.days > 1) { sid = sid || rec.id; rec.series_id = sid; rec.series = { date_from: b.date_from, date_to: dTo, time_from: b.time_from, time_to: b.time_to }; }
+          db.oncall_periods.push(rec); ids.push(rec.id);
+        });
+        wr("إضافة فترة أون كول", ids[0], `إضافة فترة أون كول لـ "${nameOf(person)}": من ${b.date_from} إلى ${dTo} يومياً من ${b.time_from} إلى ${b.time_to} (${w.days} يوماً)`, person.branch_id);
+        return { ok: true, id: ids[0], ids, count: ids.length };
+      }
       const v = _ocCleanPeriod(b, null, fail, _ocMaxDays(db));
       const c = _ocFindOverlap(periods(), person.id, v.start, v.end, null);
       if (c) fail(409, clash(c));
@@ -1390,6 +1431,19 @@ const LocalDB = (() => {
       db.oncall_periods.push(rec);
       wr("إضافة فترة أون كول", rec.id, `إضافة فترة أون كول لـ "${nameOf(person)}": ${fmt(rec.start)} ← ${fmt(rec.end)}`, person.branch_id);
       return { ok: true, id: rec.id };
+    }
+    m = /^\/oncall\/periods\/series\/(\d+)\/cancel$/.exec(p0);
+    if (method === "POST" && m) {
+      needPerm("oncall_manage");
+      const all = periods().filter(x => x.series_id === Number(m[1])); if (!all.length) fail(404, "السلسلة غير موجودة");
+      const person = personById(all[0].person_id); if (!person) fail(404, "الشخص غير موجود");
+      needManage(person.branch_id);
+      const todo = all.filter(x => _ocPeriodState(x, nowTS) === "scheduled");
+      if (!todo.length) fail(409, "لا أيام قادمة لم تبدأ في هذه السلسلة");
+      const reason = String(b.reason || "").trim().slice(0, 200);
+      todo.forEach(x => Object.assign(x, { cancelled: true, cancelled_at: nowTS, cancelled_by: who, cancel_reason: reason }, stamp()));
+      wr("إلغاء أيام قادمة من فترة أون كول", all[0].id, `إلغاء ${todo.length} يوماً قادماً من فترة "${nameOf(person)}" (${all[0].series.date_from} ← ${all[0].series.date_to})`, person.branch_id);
+      return { ok: true, cancelled: todo.length };
     }
     m = /^\/oncall\/periods\/(\d+)(?:\/(cancel|end))?$/.exec(p0);
     if (m) {
@@ -2437,8 +2491,8 @@ const LocalDB = (() => {
     // لا تقرأ ولا تكتب في قاعدة البيانات الحيّة.
     // الأون كول للواجهة: دوال نقية بلا وصول للقاعدة (حالة الفترة، التداخل، ...)
     oncall: { stateAr: OC_STATE_AR, contactAr: OC_CONTACT_AR, kindAr: OC_KIND_AR, next: OC_NEXT, maxDays: OC_MAX_DAYS,
-              minutes: _ocMin, findOverlap: _ocFindOverlap, periodState: _ocPeriodState, phone: _ocPhone },
-    __contract: { _ocMin, _ocAddDays, _ocPeriodState, _ocPersonState, _ocFindOverlap, _ocClipMin, _ocPhone,
+              minutes: _ocMin, findOverlap: _ocFindOverlap, periodState: _ocPeriodState, phone: _ocPhone, windows: _ocWindows },
+    __contract: { _ocMin, _ocAddDays, _ocWindows, _ocPeriodState, _ocPersonState, _ocFindOverlap, _ocClipMin, _ocPhone,
                   _ocHasPerm, _ocIn, _ocActor, _ocMayManage, _ocMayRequest, _ocResolve, _ocReport, _ocRoute, _ocHistoryOf, _ocMsToTS,
                   _ocMaxDays, OC_MAX_DAYS, OC_NEXT, OC_STATE_AR, OC_CONTACT_AR,
                   ARCHIVE_AFTER_DAYS, _editBranchesOf, _isSecRec, _parseISODate, _daysSince, autoArchiveExpired, clearAutoArchive },
