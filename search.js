@@ -1280,34 +1280,34 @@ const LocalDB = (() => {
                              (_ocMayRequest(actor, c.requesting_branch_id) || _ocMayManage(actor, pp && pp.branch_id)) };
         }),
         //  النطاق الفعلي بعد تجاوزات الإعدادات: الواجهة تعرض أزرارها بحسبه فتطابق ما سيقبله الخادم
-        perms: { manage: _ocHasPerm(actor, "oncall_manage"), request: _ocHasPerm(actor, "oncall_request"), admin: _ocHasPerm(actor, "users_manage"),
+        perms: { manage: _ocHasPerm(actor, "oncall_manage"), settings: _ocHasPerm(actor, "oncall_settings"), request: _ocHasPerm(actor, "oncall_request"), admin: _ocHasPerm(actor, "users_manage"),
                  manage_branches: actor.manage.slice(), request_branches: actor.request.slice() } };
       if (q.size) out.size = { bytes: new TextEncoder().encode(JSON.stringify(_mainObj(db))).length, limit: 1048576 };
       return out;
     }
-    //  التقارير والإعدادات صفحة واحدة تفتحها أيقونة الإعدادات: لا يدخلها إلا من يملك oncall_manage،
-    //  وتنفيذ الاستدعاء وحده لا يكفي. الواجهة تخفي الأيقونة فقط؛ الرفض الفعلي هنا.
+    //  الإعدادات صفحة تفتحها أيقونة ⚙️: لا يدخلها إلا من يملك oncall_settings. هي صلاحية مستقلة تماماً
+    //  عن oncall_manage (الإضافة والتعديل): لا إحداهما تمنح الأخرى. الواجهة تخفي الأيقونة فقط؛ الرفض الفعلي هنا.
     if (!callsOn && (p0 === "/oncall/report" || /^\/oncall\/calls(\/|$)/.test(p0))) fail(410, "ميزة الاستدعاءات والتقارير متوقفة");
-    if (method === "GET" && p0 === "/oncall/report") { needPerm("oncall_manage"); return _ocReport(db, q, nowTS); }
+    if (method === "GET" && p0 === "/oncall/report") { needPerm("oncall_settings"); return _ocReport(db, q, nowTS); }
 
-    // ── الإعدادات: لمن يملك oncall_manage، وتعديل صلاحيات المستخدمين لمن يملك معها users_manage ──
+    // ── الإعدادات: لمن يملك oncall_settings، وتعديل صلاحيات المستخدمين لمن يملك معها users_manage ──
     if (method === "GET" && p0 === "/oncall/settings") {
-      needPerm("oncall_manage");
+      needPerm("oncall_settings");
       const admin = _ocHasPerm(actor, "users_manage");
       const out = { max_days: _ocMaxDays(db), default_max_days: OC_MAX_DAYS, admin,
-        me: { name: actor.name, manage: _ocHasPerm(actor, "oncall_manage"), request: _ocHasPerm(actor, "oncall_request"),
+        me: { name: actor.name, manage: _ocHasPerm(actor, "oncall_manage"), settings: _ocHasPerm(actor, "oncall_settings"), request: _ocHasPerm(actor, "oncall_request"),
               manage_branches: actor.manage.slice(), request_branches: actor.request.slice() },
         branches: (db.branches || []).map(x => ({ id: x.id, name: x.name })) };
       if (admin) out.users = ((db.settings || {}).users || []).map(u => {
         const a = _ocActor(db, { auth: true, userId: u.id });
         return { id: u.id, name: u.name, email: u.email || "", role: u.role || "user", active: u.active !== false,
-                 wildcard: (u.permissions || []).includes("*"), manage: _ocHasPerm(a, "oncall_manage"), request: _ocHasPerm(a, "oncall_request"),
+                 wildcard: (u.permissions || []).includes("*"), manage: _ocHasPerm(a, "oncall_manage"), settings: _ocHasPerm(a, "oncall_settings"), request: _ocHasPerm(a, "oncall_request"),
                  manage_branches: a.manage.slice(), request_branches: a.request.slice(), overrides: a.overrides || { manage: false, request: false } };
       });
       return out;
     }
     if (method === "PUT" && p0 === "/oncall/settings") {
-      needPerm("oncall_manage"); needPerm("users_manage");
+      needPerm("oncall_settings"); needPerm("users_manage");
       const v = Number(b.max_days);
       if (!Number.isInteger(v) || v < 1 || v > 366) fail(400, "أقصى مدة للفترة بين 1 و366 يوماً");
       const before = _ocMaxDays(db); ensureCfg().max_days = v;
@@ -1317,7 +1317,7 @@ const LocalDB = (() => {
     let m = /^\/oncall\/settings\/users\/([^/]+)$/.exec(p0);
     if (method === "PUT" && m) {
       //  يعدّل مفتاحَي الأون كول ونطاقهما فقط — لا يمسّ بقية صلاحيات المستخدم ولا فروعه العامة.
-      needPerm("oncall_manage"); needPerm("users_manage");
+      needPerm("oncall_settings"); needPerm("users_manage");
       const u = ((db.settings || {}).users || []).find(x => x.id === decodeURIComponent(m[1])); if (!u) fail(404, "المستخدم غير موجود");
       if (u.role === "super_admin") fail(403, "لا يمكن تعديل المدير الرئيسي");
       if ((u.permissions || []).includes("*")) fail(409, "هذا المستخدم يملك كل الصلاحيات — لا تُقيَّد من هنا");
@@ -1340,9 +1340,10 @@ const LocalDB = (() => {
         u.permissions = on ? (u.permissions || []).concat(key) : (u.permissions || []).filter(x => x !== key);
         changes.push(`${label}: ${on ? "منح" : "سحب"}`);
       };
-      if (b.manage !== undefined) setPerm("oncall_manage", "إدارة الأون كول", !!b.manage);
+      if (b.manage !== undefined) setPerm("oncall_manage", "الإضافة والتعديل", !!b.manage);
+      if (b.settings !== undefined) setPerm("oncall_settings", "الإعدادات", !!b.settings);
       if (b.request !== undefined) setPerm("oncall_request", "تنفيذ الاستدعاء", !!b.request);
-      [["manage", "فروع إدارة الأون كول"], ["request", "فروع تنفيذ الاستدعاء"]].forEach(([k, label]) => {
+      [["manage", "فروع الإضافة والتعديل"], ["request", "فروع تنفيذ الاستدعاء"]].forEach(([k, label]) => {
         if (!(k in cleaned)) return;
         const cur = (((db.settings || {}).oncall || {}).scope || {})[u.id];
         if (cleaned[k] === null) {

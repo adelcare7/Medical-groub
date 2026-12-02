@@ -251,7 +251,8 @@ const App = (() => {
     {key:"settings_access",label:"الوصول للإعدادات"},
     {key:"users_manage",label:"إدارة المستخدمين"},
     {key:"audit_view",label:"عرض سجل العمليات"},
-    {key:"oncall_manage",label:"إدارة أون كول الزيارات المنزلية: إضافة الأطباء والتمريض وتعديل بياناتهم وأوقاتهم وأيام توفرهم (ضمن فروع المستخدم)"},
+    {key:"oncall_manage",label:"إضافة وتعديل أون كول الزيارات المنزلية: إضافة الأطباء والتمريض وتعديل بياناتهم وأرقام جوالاتهم وفتراتهم وتواريخهم وأوقاتهم (ضمن فروع المستخدم) — دون دخول الإعدادات"},
+    {key:"oncall_settings",label:"إعدادات أون كول الزيارات المنزلية: الدخول إلى الإعدادات وإدارتها (وتظهر أيقونتها لمن يملكها فقط) — مستقلة عن الإضافة والتعديل"},
   ];
   const hasPerm = (u, perm) => { if(!u||!u.auth) return false; const p=u.permissions||[]; return p.includes("*")||p.includes(perm); };
   const can = (perm) => hasPerm(state.user, perm);
@@ -3423,7 +3424,7 @@ const App = (() => {
   // ── شخص أون كول (إضافة / تعديل): نموذج واحد — النوع والاسم والجوال والفرع ──
   function ocPersonForm(kind0,id){
   const p=id?ocFindPerson(id):null,branches=ocManageBranches(ocData.branches);
-  if(!branches.length&&!p){toast("🔒 لا تملك صلاحية إدارة الأون كول لأي فرع","warn");return;}
+  if(!branches.length&&!p){toast("🔒 لا تملك صلاحية إضافة وتعديل الأون كول لأي فرع","warn");return;}
   const bset=new Set(branches.map(b=>b.id)),linked=!!(p&&p.doctor_id);
   const bl=p&&!bset.has(p.branch_id)?[...branches,ocData.branches.find(b=>b.id===p.branch_id)].filter(Boolean):branches;
   let kind=p?p.kind:(kind0||"doctor");
@@ -3655,9 +3656,10 @@ const App = (() => {
   function ocBrNames(list){const l=list||[];return l.includes("*")?"كل الفروع":(ocData.branches.filter(b=>l.includes(b.id)||l.includes(String(b.id))).map(b=>b.name).join("، ")||"لا فرع");}
   function drawPerms(sb,st){
   const me=st.me,mine=`<div class="oc-me"><b>صلاحياتي</b>
-  <div>${me.manage?"✅":"⛔"} إدارة الأون كول — ${me.manage?esc(ocBrNames(me.manage_branches)):"غير متاحة"}</div>
+  <div>${me.manage?"✅":"⛔"} الإضافة والتعديل — ${me.manage?esc(ocBrNames(me.manage_branches)):"غير متاحة"}</div>
+  <div>${me.settings?"✅":"⛔"} الإعدادات</div>
 </div>`;
-  if(!st.admin){sb.innerHTML=`${mine}<div class="oc-hint">تُمنح الصلاحيات وتُسحب من مدير المستخدمين: «إدارة الأون كول» لإضافة الأطباء والتمريض وتعديل أوقاتهم وبياناتهم، ولها نطاق فروعها.</div>`;return;}
+  if(!st.admin){sb.innerHTML=`${mine}<div class="oc-hint">تُمنح الصلاحيات وتُسحب من مدير المستخدمين: «الإضافة والتعديل» لإضافة الأطباء والتمريض وتعديل بياناتهم وأوقاتهم (ولها نطاق فروعها)، و«الإعدادات» للدخول إلى هذه الصفحة — وهما منفصلتان، ولا تمنح إحداهما الأخرى. التعديل هنا لمن يملك أيضاً إدارة المستخدمين.</div>`;return;}
   sb.innerHTML=`${mine}${ocSeg("oc-pm",[["user","حسب المستخدم"],["branch","حسب الفرع"]],ocS.pmode)}<div id="oc-pbody"></div>`;
   $("#oc-pm").onclick=(e)=>{const b=e.target.closest("[data-k]");if(!b)return;ocS.pmode=b.dataset.k;drawSettings();};
   const pb=$("#oc-pbody");
@@ -3671,7 +3673,8 @@ const App = (() => {
   ${on?`<div class="oc-brs" data-u="${esc(u.id)}" data-k="${k}">${ocData.branches.map(b=>`<label class="oc-br"><input type="checkbox" data-b="${b.id}" ${set.has(b.id)?"checked":""}> ${esc(b.name)}</label>`).join("")}
   ${over?`<button type="button" class="btn btn-ghost btn-xs" data-reset="${k}" data-u="${esc(u.id)}">↺ فروعه العامة</button><span class="oc-muted">نطاق مخصّص للأون كول</span>`:`<span class="oc-muted">فروعه العامة</span>`}</div>`:""}</div>`;};
   return `<div class="oc-user ${u.active?"":"off"}"><div class="oc-user-h"><b>${esc(u.name)}</b><span class="oc-muted">${esc(u.email||"")}${u.active?"":" · موقوف"}</span></div>
-  ${row("manage","إدارة الأون كول")}</div>`;}).join("")||`<div class="empty">لا مستخدمين</div>`;
+  ${row("manage","الإضافة والتعديل")}
+  <div class="oc-perm"><label class="oc-sw"><input type="checkbox" data-u="${esc(u.id)}" data-p="settings" ${u.settings?"checked":""}> الإعدادات <span class="oc-muted">(دخول هذه الصفحة)</span></label></div></div>`;}).join("")||`<div class="empty">لا مستخدمين</div>`;
   pb.onchange=async(e)=>{const i=e.target;let ok=false;
   if(i.dataset.p){ok=await ocPut(`/oncall/settings/users/${encodeURIComponent(i.dataset.u)}`,{[i.dataset.p]:i.checked},"✅ تم تحديث الصلاحية");}
   else if(i.dataset.b){const box=i.closest(".oc-brs"),u=users.find(x=>x.id===box.dataset.u),k=box.dataset.k,set=ocSet(u[k+"_branches"]);
@@ -3681,7 +3684,7 @@ const App = (() => {
   }else{
   const cur=ocS.pbranch||String((ocData.branches[0]||{}).id||"");ocS.pbranch=cur;const bid=+cur;
   pb.innerHTML=`<div class="toolbar"><select class="select-mini" id="oc-pb">${ocOpts(ocData.branches.map(b=>[b.id,b.name]),cur)}</select><span class="oc-muted">من يستطيع التعامل مع أون كول هذا الفرع</span></div>
-  <div class="oc-tablewrap"><table class="oc-table"><thead><tr><th>المستخدم</th><th>يدير الأون كول</th></tr></thead><tbody>
+  <div class="oc-tablewrap"><table class="oc-table"><thead><tr><th>المستخدم</th><th>يضيف ويعدّل</th></tr></thead><tbody>
   ${users.filter(u=>u.active&&!u.wildcard&&u.role!=="super_admin").map(u=>{const m=u.manage&&ocSet(u.manage_branches).has(bid);
   return `<tr><td>${esc(u.name)}<div class="oc-muted">${esc(u.email||"")}</div></td>
   <td><input type="checkbox" data-u="${esc(u.id)}" data-k="manage" ${m?"checked":""}></td></tr>`;}).join("")||`<tr><td colspan="2" class="oc-muted" style="text-align:center">لا مستخدمين</td></tr>`}</tbody></table></div>
@@ -3712,7 +3715,7 @@ const App = (() => {
   ocData={oc,branches};
   const bname={};branches.forEach(b=>bname[b.id]=b.name);
   const kb=oc.size?Math.round(oc.size.bytes/1024):0,lim=oc.size?Math.round(oc.size.limit/1024):1024;
-  const sizeWarn=oc.size&&oc.size.bytes>oc.size.limit*0.68&&(can("settings_access")||oc.perms.manage||oc.perms.admin)
+  const sizeWarn=oc.size&&oc.size.bytes>oc.size.limit*0.68&&(can("settings_access")||oc.perms.settings||oc.perms.admin)
   ?`<div class="oc-warn ${oc.size.bytes>oc.size.limit*0.88?"red":""}">⚠️ حجم قاعدة البيانات ${kb} كيلوبايت من ${lim} — الحد الأقصى للمستند في Firebase. عند الاقتراب منه يتعذّر الحفظ لكل الأقسام؛ راجع إدارة النظام قبل أن يمتلئ.</div>`:"";
   const tabs=[["now",`🟢 المتاحون الآن <i></i>`],["all",`الكل <i></i>`],["doctor",`الأطباء <i></i>`],["nurse",`التمريض <i></i>`]];
   if(!tabs.some(t=>t[0]===ocS.tab))ocS.tab="now";
@@ -3720,7 +3723,7 @@ const App = (() => {
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
   <div><div class="page-title">أون كول الزيارات المنزلية</div><div class="page-sub" id="oc-sub"></div></div>
   <div style="display:flex;gap:8px;align-items:center">${ocManageBranches(branches).length?'<button class="btn btn-primary btn-sm" id="oc-add">＋ إضافة</button>':""}
-  ${oc.perms.manage?'<button class="icon-btn" id="go-ocset" title="إعدادات الأون كول" style="font-size:18px">⚙️</button>':""}</div></div>
+  ${oc.perms.settings?'<button class="icon-btn" id="go-ocset" title="إعدادات الأون كول" style="font-size:18px">⚙️</button>':""}</div></div>
   <div class="oc-note-top">🏠 <b>خاص بخدمة الزيارات المنزلية فقط</b> — الأطباء والتمريض المتاحون حالياً لزيارة المرضى في منازلهم وأرقام التواصل معهم. ليس لدوام الفروع ولا لأي خدمة أخرى: «متاح الآن» لا يعني أنه موجود في الفرع.</div>
   <div class="tabs" id="oc-tabs" style="margin:14px 0">${tabs.map(([k,l])=>`<button class="tab ${ocS.tab===k?"on":""}" data-tab="${k}">${l}</button>`).join("")}</div>
   <div id="oc-body"></div>`;
@@ -3782,14 +3785,14 @@ const App = (() => {
   };
 
   // ── صفحة إعدادات الأون كول (بأسلوب «إدارة الممارسين»): أيقونة ⚙️ ← صفحة مستقلة ──
-  // الصلاحيات والتقارير وإعدادات الفترات هنا فقط. تُفتح بصلاحية oncall_manage وحدها،
+  // الصلاحيات والتقارير وإعدادات الفترات هنا فقط. تُفتح بصلاحية oncall_settings وحدها (مستقلة عن oncall_manage للإضافة والتعديل)،
   // ولا يفتحها غيرها. الحجب هنا للاستعمال؛ والرفض الفعلي في طبقة البيانات.
   routes.oncallset=async()=>{
   shell(`<div class="loader"><div class="spin"></div></div>`);
   let oc,branches;
   try{[oc,{branches}]=await Promise.all([api("/oncall?size=1"),api("/branches")]);}
   catch(e){toast("❌ "+e.message,"err");go("oncall");return;}
-  if(!oc.perms.manage){toast("🔒 لا تملك صلاحية لإعدادات الأون كول","warn");go("oncall");return;}
+  if(!oc.perms.settings){toast("🔒 لا تملك صلاحية لإعدادات الأون كول","warn");go("oncall");return;}
   ocData={oc,branches};ocTick=null;
   if(!["perms","general"].includes(ocS.sub))ocS.sub="perms";
   const tabs=[["perms","🔐 الصلاحيات"],["general","⚙️ إعدادات الفترات"]];
