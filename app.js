@@ -3337,7 +3337,7 @@ const App = (() => {
   ${ocWhen(p)}
   ${p.notes?`<div class="oc-note">${esc(p.notes)}</div>`:""}
   <div class="oc-acts">
-  ${mine?`<button class="btn btn-primary btn-xs" data-oc-act="period" data-id="${p.id}">＋ تواريخ</button>`:""}
+  ${mine?`<button class="btn btn-primary btn-xs" data-oc-act="period" data-id="${p.id}">إضافة</button>`:""}
   <button class="btn btn-ghost btn-xs" data-oc-act="history" data-id="${p.id}">📅 الأيام (${p.periods_count})</button>
   ${p.can_manage?`<button class="btn btn-ghost btn-xs" data-oc-act="edit" data-id="${p.id}">✎ تعديل</button>`:""}
   </div></div>`;}
