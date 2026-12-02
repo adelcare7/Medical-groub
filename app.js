@@ -3308,34 +3308,32 @@ const App = (() => {
   const ocLink=(p)=>p.linked?` <span class="oc-link" title="مرتبط بسجل الممارسين${p.link_missing?" — السجل غير موجود الآن":""}">🔗${p.link_missing?"⚠️":""}</span>`:"";
 
   // الأيام القادمة: كل فترة بيومها وساعاتها
-  const ocUpc=(arr)=>arr.length?`<div class="oc-upc"><b>الأيام القادمة:</b>${arr.map(x=>`<span>${ocRange(x.start,x.end)}</span>`).join("")}</div>`:"";
-  function ocWhen(p){
-  const up=p.upcoming||[];
-  if(p.state==="active")return `<div class="oc-when now"><b>متاح الآن</b>${ocRange(p.current.start,p.current.end)}<span>تنتهي ${ocDay(p.current.end)} · ${ocTime(p.current.end)} — متبقي ${ocLeft(p.current.end)}</span></div>${ocUpc(up)}`;
-  if(p.state==="scheduled")return `<div class="oc-when"><b>لم يبدأ — يبدأ ${ocDay(p.next.start)} · ${ocTime(p.next.start)}</b>${ocRange(p.next.start,p.next.end)}<span>${ocDur(p.next.start,p.next.end)}</span></div>${ocUpc(up.slice(1))}`;
-  if(p.state==="ended")return `<div class="oc-when dim"><b>انتهى:</b> ${ocRange(p.last.start,p.last.end)}</div>`;
-  if(p.state==="cancelled")return `<div class="oc-when dim">كل فتراته ملغاة</div>`;
-  return `<div class="oc-when dim">لا فترات مسجّلة بعد</div>`;}
+  // ── بطاقات الأون كول: مضغوطة ومتناسقة — رأس (الاسم + الشارة) · سطر نوع/تخصص/فرع · جوال · شريط التوفر · صف أزرار ثابت ──
+  const ocUpc=(arr)=>arr.length?`<div class="oc-upc"><b>الأيام القادمة</b>${arr.map(x=>`<span>${ocRange(x.start,x.end)}</span>`).join("")}</div>`:"";
+  function ocWhen(p,noUp){
+  const up=noUp?[]:(p.upcoming||[]);
+  if(p.state==="active")return `<div class="oc-strip now"><div class="oc-l1"><b>⏱ حتى ${ocDay(p.current.end)} · ${ocTime(p.current.end)}</b><span>متبقي ${ocLeft(p.current.end)}</span></div><div class="oc-l2">${ocRange(p.current.start,p.current.end)}</div></div>${ocUpc(up)}`;
+  if(p.state==="scheduled")return `<div class="oc-strip"><div class="oc-l1"><b>🕒 يبدأ ${ocDay(p.next.start)} · ${ocTime(p.next.start)}</b><span>${ocDur(p.next.start,p.next.end)}</span></div><div class="oc-l2">${ocRange(p.next.start,p.next.end)}</div></div>${ocUpc(up.slice(1))}`;
+  if(p.state==="ended")return `<div class="oc-strip dim"><div class="oc-l1"><b>انتهى</b></div><div class="oc-l2">${ocRange(p.last.start,p.last.end)}</div></div>`;
+  if(p.state==="cancelled")return `<div class="oc-strip dim"><div class="oc-l1"><b>كل أيامه محذوفة</b></div></div>`;
+  return `<div class="oc-strip dim"><div class="oc-l1"><b>لا أيام مسجّلة بعد</b></div></div>`;}
+  const ocHead=(p,bname,badge)=>`<div class="oc-top"><div class="oc-name" title="${esc(p.name)}">${esc(p.name)}${ocLink(p)}</div>${badge}</div>
+  <div class="oc-meta"><span class="oc-meta-t" title="${esc((OC.kindAr[p.kind]||"")+" · "+(p.title||""))}">${esc(OC.kindAr[p.kind]||"")}${p.title?` · ${esc(p.title)}`:""}</span><span class="oc-brchip" title="${esc(bname[p.branch_id]||"")}">🏥 ${esc(bname[p.branch_id]||"—")}</span></div>
+  <div class="oc-phone">${ocTel(p.phone)}</div>`;
 
-  // بطاقة المتاحين الآن: الأوضح والأسرع للاستدعاء — الاسم والجوال والمتبقي وزر التسجيل
+  // بطاقة المتاحين الآن
   function ocNowCard(p,bname){
   return `<div class="oc-card oc-nowcard is-active" data-oc-id="${p.id}">
-  <div class="oc-top"><div class="oc-name">${esc(p.name)}${ocLink(p)}</div>${ocBadge("active")}</div>
-  <div class="oc-meta">${esc(OC.kindAr[p.kind]||"")} · ${esc(p.title||"—")} · ${esc(bname[p.branch_id]||"—")}</div>
-  <div class="oc-until">⏱ حتى <b>${ocDay(p.current.end)} · ${ocTime(p.current.end)}</b><span>متبقي ${ocLeft(p.current.end)}</span></div>
-  <div class="oc-meta">${ocRange(p.current.start,p.current.end)}</div>
-  <div class="oc-bigtel">${ocTel(p.phone)}</div>
+  ${ocHead(p,bname,ocBadge("active"))}
+  ${ocWhen(p,true)}
   <div class="oc-acts">${p.can_manage?`<button class="btn btn-primary btn-xs" data-oc-act="period" data-id="${p.id}">إضافة</button>`:""}<button class="btn btn-ghost btn-xs" data-oc-act="history" data-id="${p.id}">📅 الأيام (${p.periods_count})</button></div></div>`;}
 
   function ocCard(p,bname){
   const mine=p.can_manage&&p.active;
   return `<div class="oc-card is-${p.active?p.state:"off"}" data-oc-id="${p.id}">
-  <div class="oc-top"><div class="oc-name">${esc(p.name)}${ocLink(p)}</div>
-  ${p.active?ocBadge(p.state):`<span class="oc-st none">موقوف</span>`}</div>
-  <div class="oc-meta">${esc(OC.kindAr[p.kind]||"")} · ${esc(p.title||"—")} · ${esc(bname[p.branch_id]||"—")}</div>
-  <div class="oc-bigtel">${ocTel(p.phone)}</div>
+  ${ocHead(p,bname,p.active?ocBadge(p.state):`<span class="oc-st none">موقوف</span>`)}
   ${ocWhen(p)}
-  ${p.notes?`<div class="oc-note">${esc(p.notes)}</div>`:""}
+  ${p.notes?`<div class="oc-note" title="${esc(p.notes)}">${esc(p.notes)}</div>`:""}
   <div class="oc-acts">
   ${mine?`<button class="btn btn-primary btn-xs" data-oc-act="period" data-id="${p.id}">إضافة</button>`:""}
   <button class="btn btn-ghost btn-xs" data-oc-act="history" data-id="${p.id}">📅 الأيام (${p.periods_count})</button>
