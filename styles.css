@@ -1120,10 +1120,11 @@ body.modal-open{overflow:hidden}
 
 /* ── إضافة تواريخ الأون كول: تقويم + جدول مصغّر ── */
 .oc-pf .oc-who{margin-bottom:8px}
-.oc-defrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
-.oc-defrow span{flex:1 1 100%;font-weight:600;color:var(--text)}
+.oc-defrow{display:grid;grid-template-columns:1fr auto 1fr;gap:6px 8px;align-items:center;font-size:12.5px;color:var(--muted);max-width:430px}
+.oc-defrow>span:first-child{grid-area:1/1/2/3;font-weight:600;color:var(--text)}
+.oc-defrow>button{grid-area:1/3/2/4;justify-self:end}
+.oc-defrow .oc-tf,.oc-defrow .oc-tf-b{display:flex;width:100%}
 .oc-defrow i,.oc-dr i{font-style:normal;color:var(--muted)}
-.oc-defrow input[type=time],.oc-dr input[type=time]{width:112px;padding:6px 8px;font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)}
 .oc-chips-s{margin:4px 0 8px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
 .oc-chips-s::-webkit-scrollbar{display:none}
 .oc-chips-s .chip{flex:none;white-space:nowrap;font-size:12px;padding:5px 10px}
@@ -1167,8 +1168,34 @@ body.modal-open{overflow:hidden}
   .oc-dr{display:grid;grid-template-columns:1fr auto 1fr;gap:4px 6px;padding:6px 8px;align-items:center}
   .oc-dr-d{grid-area:1/1/2/3}
   .oc-dr-x{grid-area:1/3/2/4;justify-self:end;margin-inline-start:0}
-  .oc-dr input[type=time]{width:100%;min-width:0}
   .oc-dr-e{grid-area:3/1/4/4}
   .oc-dr-x button{width:34px;height:34px}.oc-cn{width:36px;height:36px}
   .oc-day-f{grid-template-columns:1fr 1fr}.oc-day-f .field:first-child{grid-column:1/-1}
+}
+
+/* ── منتقي الوقت: حقل موحّد + نافذة صغيرة ── */
+.oc-tf{display:inline-block;flex:none}
+.oc-tf-b{display:inline-flex;align-items:center;justify-content:center;gap:7px;width:108px;height:38px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:border-color .12s,box-shadow .12s}
+.oc-tf-b svg{flex:none;color:var(--muted)}
+.oc-tf-v{min-width:60px;text-align:center;font-variant-numeric:tabular-nums}
+.oc-tf-b:hover:not(:disabled){border-color:var(--brand)}
+.oc-tf-b.open,.oc-tf-b:focus-visible{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft);outline:none}
+.oc-tf-b:disabled{opacity:.55;cursor:not-allowed}
+.oc-day-f .oc-tf,.oc-day-f .oc-tf-b{display:flex;width:100%}
+.oc-tp-bk{position:fixed;inset:0;z-index:10000;background:transparent}
+.oc-tp{position:fixed;z-index:10001;width:264px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-l);padding:8px 12px 12px}
+.oc-tp-l{font-size:11.5px;color:var(--muted);margin:8px 0 4px;font-weight:600}
+.oc-tp-g{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.oc-tp-g button{height:34px;border:1px solid transparent;background:var(--surface2);border-radius:8px;font:inherit;font-size:13px;color:var(--text);cursor:pointer;padding:0;font-variant-numeric:tabular-nums}
+.oc-tp-g button:hover{border-color:var(--line)}
+.oc-tp-g button.on{background:var(--brand);color:#fff;font-weight:700}
+.oc-tp-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:10px 0 8px;background:var(--surface2);padding:3px;border-radius:10px}
+.oc-tp-seg button{height:34px;border:0;background:transparent;border-radius:8px;font:inherit;font-size:13px;color:var(--muted);cursor:pointer}
+.oc-tp-seg button.on{background:var(--surface);color:var(--text);font-weight:700;box-shadow:var(--shadow)}
+.oc-tp-ok{width:100%}
+@media(max-width:700px){
+  .oc-dr .oc-tf,.oc-dr .oc-tf-b{display:flex;width:100%}
+  .oc-tp-bk{background:rgba(0,0,0,.35)}
+  .oc-tp.sheet{left:0;right:0;bottom:0;top:auto;width:auto;border-radius:16px 16px 0 0;padding:10px 16px calc(16px + env(safe-area-inset-bottom))}
+  .oc-tp-g button,.oc-tp-seg button{height:40px}
 }

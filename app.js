@@ -3377,6 +3377,49 @@ const App = (() => {
   return `${d.getUTCFullYear()}-${z(d.getUTCMonth()+1)}-${z(d.getUTCDate())}T${z(d.getUTCHours())}:${z(d.getUTCMinutes())}`;};
   const ocRoundUp=(ts)=>{const m=OC.minutes(ts);return m==null?ts:ocFromMin(Math.ceil(m/30)*30);};
 
+  // ── منتقي الوقت: حقل موحّد + نافذة صغيرة (ساعة · دقيقة · صباحاً/مساءً) ──
+  // القيمة تبقى «HH:MM» بنظام 24 ساعة في حقل مخفي بالمعرّف نفسه، فلا يتغيّر ما يُحفظ ولا ما يُحسب.
+  // 8:00 م = 20:00 و12:00 ص = منتصف الليل 00:00 و12:00 م = الظهر 12:00.
+  const ocTFmt=(v)=>{const m=/^(\d{2}):(\d{2})$/.exec(v||"");if(!m)return "--:--";const h=+m[1];return `${h%12||12}:${m[2]} ${h<12?"ص":"م"}`;};
+  const ocTField=(attrs,value,label,disabled)=>`<span class="oc-tf"><input type="hidden" ${attrs} value="${esc(value)}" ${disabled?"disabled":""}>
+  <button type="button" class="oc-tf-b" aria-haspopup="dialog" aria-label="${esc(label)}" ${disabled?"disabled":""}><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="oc-tf-v"></span></button></span>`;
+  let ocTP=null;
+  function ocTPClose(){if(!ocTP)return;ocTP.bk.remove();ocTP.el.remove();document.removeEventListener("keydown",ocTP.key,true);window.removeEventListener("resize",ocTPClose);ocTP.btn.classList.remove("open");ocTP=null;}
+  function ocTPOpen(btn,inp){ocTPClose();
+  const m0=/^(\d{2}):(\d{2})$/.exec(inp.value||"08:00")||["","08","00"];let h24=+m0[1],mi=+m0[2];
+  const el=document.createElement("div");el.className="oc-tp";el.setAttribute("role","dialog");el.setAttribute("aria-label","اختيار الوقت");
+  const bk=document.createElement("div");bk.className="oc-tp-bk";
+  const apply=()=>{inp.value=`${String(h24).padStart(2,"0")}:${String(mi).padStart(2,"0")}`;inp.dispatchEvent(new Event("input",{bubbles:true}));paint();};
+  const paint=()=>{const h12=h24%12||12,pm=h24>=12;
+  el.querySelectorAll("[data-h]").forEach(b=>b.classList.toggle("on",+b.dataset.h===h12));
+  el.querySelectorAll("[data-m]").forEach(b=>b.classList.toggle("on",+b.dataset.m===mi));
+  el.querySelectorAll("[data-p]").forEach(b=>b.classList.toggle("on",(b.dataset.p==="pm")===pm));
+  const odd=el.querySelector("[data-odd]");if(odd){odd.textContent=String(mi).padStart(2,"0");odd.dataset.m=mi;odd.classList.toggle("on",true);}};
+  const mins=[0,5,10,15,20,25,30,35,40,45,50,55];
+  el.innerHTML=`<div class="oc-tp-l">الساعة</div><div class="oc-tp-g">${Array.from({length:12},(_,i)=>`<button type="button" data-h="${i+1}">${i+1}</button>`).join("")}</div>
+  <div class="oc-tp-l">الدقيقة</div><div class="oc-tp-g">${mins.map(x=>`<button type="button" data-m="${x}">${String(x).padStart(2,"0")}</button>`).join("")}${mins.includes(mi)?"":`<button type="button" data-odd data-m="${mi}"></button>`}</div>
+  <div class="oc-tp-seg"><button type="button" data-p="am">☀️ صباحاً</button><button type="button" data-p="pm">🌙 مساءً</button></div>
+  <button type="button" class="btn btn-primary btn-sm oc-tp-ok">تم</button>`;
+  el.addEventListener("click",(e)=>{const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.h){const pm=h24>=12,h=+b.dataset.h;h24=pm?(h===12?12:h+12):(h===12?0:h);apply();}
+  else if(b.dataset.m!==undefined){mi=+b.dataset.m;apply();}
+  else if(b.dataset.p){const pm=b.dataset.p==="pm";if((h24>=12)!==pm){h24=(h24+12)%24;apply();}}
+  else if(b.classList.contains("oc-tp-ok"))ocTPClose();});
+  bk.onclick=ocTPClose;
+  const key=(e)=>{if(e.key==="Escape"){e.stopPropagation();e.preventDefault();const bb=btn;ocTPClose();bb.focus();}};
+  document.addEventListener("keydown",key,true);window.addEventListener("resize",ocTPClose);
+  document.body.appendChild(bk);document.body.appendChild(el);btn.classList.add("open");
+  if(innerWidth<=700){el.classList.add("sheet");}
+  else{const r=btn.getBoundingClientRect(),w=el.offsetWidth,h=el.offsetHeight;let left=Math.min(Math.max(8,r.left+r.width/2-w/2),innerWidth-w-8),top=r.bottom+6;if(top+h>innerHeight-8)top=Math.max(8,r.top-h-6);el.style.left=left+"px";el.style.top=top+"px";}
+  ocTP={el,bk,btn,key};paint();
+  const sel=el.querySelector("[data-h].on");if(sel)sel.focus({preventScroll:true});}
+  // يربط الحقول داخل root: يعرض القيمة بتنسيق موحّد ويُبقي .value القديمة تعمل (قراءة وكتابة برمجياً)
+  function ocTimeInit(root){root.querySelectorAll(".oc-tf").forEach(w=>{if(w._tf)return;w._tf=1;
+  const inp=w.querySelector("input"),btn=w.querySelector("button"),lab=w.querySelector(".oc-tf-v");let val=inp.value;
+  const paint=()=>{lab.textContent=ocTFmt(val);};
+  Object.defineProperty(inp,"value",{get(){return val;},set(v){val=String(v==null?"":v);paint();},configurable:true});
+  paint();btn.onclick=()=>{if(!inp.disabled)ocTPOpen(btn,inp);};});}
+
   // ── شخص أون كول (إضافة / تعديل): نموذج واحد — النوع والاسم والجوال والفرع ──
   function ocPersonForm(kind0,id){
   const p=id?ocFindPerson(id):null,branches=ocManageBranches(ocData.branches);
@@ -3421,7 +3464,7 @@ const App = (() => {
   let rows=[],def={tf:"20:00",tt:"08:00"},vy=+today.slice(0,4),vm=+today.slice(5,7)-1,rng=false,anchor=null;
   const busy=new Set();ocPeriodsOf(personId).filter(x=>!x.cancelled).forEach(x=>{for(let d=x.start.slice(0,10),n=0;d<=x.end.slice(0,10)&&n<40;d=ocAdd(d,1),n++)busy.add(d);});
   const body=`<form id="ocf" class="oc-pf"><div class="oc-who"><b>${esc(p.name)}</b> · ${esc(p.title||"")}</div>
-  <div class="oc-defrow"><span>الوقت للتواريخ الجديدة</span><input type="time" id="oc-dtf" value="${def.tf}"><i>←</i><input type="time" id="oc-dtt" value="${def.tt}">
+  <div class="oc-defrow"><span>الوقت للتواريخ الجديدة</span>${ocTField('id="oc-dtf"',def.tf,"من الساعة")}<i>←</i>${ocTField('id="oc-dtt"',def.tt,"إلى الساعة")}
   <button type="button" class="btn btn-ghost btn-xs" id="oc-dall" title="تطبيق هذا الوقت على كل التواريخ المحددة">تطبيق على الكل</button></div>
   <div class="oc-chips oc-chips-s">${presets.map(([a,b,l])=>`<button type="button" class="chip" data-pa="${a}" data-pb="${b}">${l}</button>`).join("")}</div>
   <div class="oc-cal" id="oc-cal"></div>
@@ -3468,9 +3511,9 @@ const App = (() => {
   q("#oc-lc").textContent=rows.length?`التواريخ المحددة (${rows.length})`:"التواريخ المحددة";
   info.textContent=!rows.length?"اختر تاريخاً أو أكثر من التقويم":bad?"":`✅ ${rows.length} ${rows.length===1?"تاريخ":"تواريخ"} جاهزة للإضافة`;info.classList.toggle("bad",!rows.length);save.disabled=bad;};
   const drawList=()=>{list.innerHTML=rows.length?rows.map((r,i)=>`<div class="oc-dr"><div class="oc-dr-d"><b>${ocDay(r.date+"T00:00")}</b><small></small></div>
-  <input type="time" data-f="tf" value="${esc(r.tf)}" aria-label="من الساعة"><i>←</i><input type="time" data-f="tt" value="${esc(r.tt)}" aria-label="إلى الساعة">
+  ${ocTField('data-f="tf"',r.tf,"من الساعة")}<i>←</i>${ocTField('data-f="tt"',r.tt,"إلى الساعة")}
   <span class="oc-dr-x"><button type="button" data-dup title="إضافة وقت آخر في هذا اليوم" aria-label="إضافة وقت آخر في هذا اليوم">＋</button><button type="button" data-del title="حذف هذا التاريخ" aria-label="حذف هذا التاريخ">🗑</button></span>
-  <div class="oc-dr-e" style="display:none"></div></div>`).join(""):`<div class="oc-dl-empty">اضغط على التواريخ في التقويم لإضافتها هنا</div>`;check();};
+  <div class="oc-dr-e" style="display:none"></div></div>`).join(""):`<div class="oc-dl-empty">اضغط على التواريخ في التقويم لإضافتها هنا</div>`;ocTimeInit(list);check();};
   const idx=(el)=>[...list.children].indexOf(el.closest(".oc-dr"));
   list.addEventListener("input",(e)=>{const f=e.target.dataset.f;if(!f)return;rows[idx(e.target)][f]=e.target.value;check();});
   list.addEventListener("click",(e)=>{const d=e.target.closest("[data-del]"),u=e.target.closest("[data-dup]");
@@ -3482,7 +3525,7 @@ const App = (() => {
   m.querySelectorAll(".oc-chips-s .chip").forEach(c=>c.onclick=()=>setDef(c.dataset.pa,c.dataset.pb));
   q("#oc-dall").onclick=()=>{rows.forEach(r=>{r.tf=def.tf;r.tt=def.tt;});drawList();};
   q("#oc-clr").onclick=()=>{rows=[];anchor=null;drawCal();drawList();};
-  drawCal();drawList();
+  ocTimeInit(m);drawCal();drawList();
   save.onclick=(ev)=>{const n=rows.length;ocSend(m,ev.currentTarget,"/oncall/periods","POST",{person_id:personId,days:rows.map(r=>({date:r.date,time_from:r.tf,time_to:r.tt})),notes:q("#oc-pnotes").value},
   `✅ تمت إضافة ${n} ${n===1?"تاريخ":"تواريخ"}`);};}});}
 
@@ -3494,8 +3537,8 @@ const App = (() => {
   ${locked?`<div class="oc-hint">${st==="cancelled"?"اليوم محذوف":"يوم منتهٍ — جزء من السجل"}: لا يُعدَّل وقته.${st==="ended"?" يمكن تعديل الملاحظات فقط.":""}</div>`:""}
   ${st==="active"?`<div class="oc-hint">يوم جارٍ: لا يتغيّر تاريخه ولا بدايته. عدّل «إلى الساعة» للتمديد، أو استعمل «إنهاء الآن».</div>`:""}
   <div class="oc-day-f"><div class="field"><label>التاريخ</label><input type="date" id="oc-ed" value="${esc(per.start.slice(0,10))}" ${startLocked?"disabled":""}></div>
-  <div class="field"><label>من الساعة</label><input type="time" id="oc-etf" value="${esc(per.start.slice(11,16))}" ${startLocked?"disabled":""}></div>
-  <div class="field"><label>إلى الساعة</label><input type="time" id="oc-ett" value="${esc(per.end.slice(11,16))}" ${locked?"disabled":""}></div></div>
+  <div class="field"><label>من الساعة</label>${ocTField('id="oc-etf"',per.start.slice(11,16),"من الساعة",startLocked)}</div>
+  <div class="field"><label>إلى الساعة</label>${ocTField('id="oc-ett"',per.end.slice(11,16),"إلى الساعة",locked)}</div></div>
   <div id="oc-pinfo" class="oc-pinfo"></div>
   <div class="field"><label>ملاحظات (اختياري)</label><textarea id="oc-pnotes" rows="2">${esc(per.notes||"")}</textarea></div>
   ${st==="cancelled"?`<div class="oc-hint">حُذف ${esc(per.cancelled_at||"").replace("T"," ")} بواسطة ${esc(per.cancelled_by||"")}${per.cancel_reason?` — ${esc(per.cancel_reason)}`:""}</div>`:""}
@@ -3512,7 +3555,7 @@ const App = (() => {
   const c=OC.findOverlap(ocPeriodsOf(personId),personId,x.start,x.end,per.id);
   if(c){html+=`<div class="oc-conf">⛔ تتعارض مع يوم آخر لنفس الشخص: ${ocRange(c.start,c.end)}</div>`;bad=true;}}
   box.innerHTML=html;box.classList.toggle("bad",bad);save.disabled=bad;};
-  D.oninput=TF.oninput=TT.oninput=upd;upd();
+  ocTimeInit(m);D.oninput=TF.oninput=TT.oninput=upd;upd();
   save.onclick=(ev)=>{const b={notes:m.querySelector("#oc-pnotes").value};if(!locked){if(!startLocked)b.start=cur.start;b.end=cur.end;}
   ocSend(m,ev.currentTarget,`/oncall/periods/${per.id}`,"PUT",b,"✅ تم تحديث اليوم");};
   const cn=m.querySelector("#oc-cancel");if(cn)cn.onclick=(ev)=>{if(!confirm("حذف هذا اليوم من جدول الأون كول؟ يبقى أثره في السجل ولا تتأثر بقية التواريخ."))return;
