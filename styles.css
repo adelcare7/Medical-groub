@@ -735,7 +735,7 @@ body.modal-open{overflow:hidden}
   .icon-btn{width:44px;height:44px}
 
   /* -- Bottom navigation -- */
-  .mobile-nav{display:grid;grid-template-columns:repeat(2,1fr);position:fixed;bottom:0;inset-inline:0;
+  .mobile-nav{display:grid;grid-template-columns:repeat(3,1fr);position:fixed;bottom:0;inset-inline:0;
     background:var(--surface);border-top:1px solid var(--line);z-index:45;
     padding:4px 2px calc(4px + env(safe-area-inset-bottom))}
   .mobile-nav a{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 4px;
@@ -992,3 +992,82 @@ body.modal-open{overflow:hidden}
 @keyframes slideUp{from{transform:translateY(100%);opacity:.8}to{transform:none;opacity:1}}
 @keyframes slideDown{from{transform:none;opacity:1}to{transform:translateY(100%);opacity:0}}
 
+
+/* ═══════════════════════════════════════════════════════════════
+   الأون كول (On-Call) — كل الألوان من متغيرات الثيم فيعمل الوضع الليلي تلقائياً
+   ═══════════════════════════════════════════════════════════════ */
+.oc-note-top{font-size:12.5px;color:var(--muted);background:var(--surface2);border:1px solid var(--line);border-inline-start:3px solid var(--brand);border-radius:var(--r-s);padding:9px 13px;margin-top:12px;line-height:1.7}
+.oc-warn{background:var(--amber-soft);color:var(--amber);border:1px solid var(--amber);border-radius:var(--r-s);padding:10px 14px;font-size:13px;margin-bottom:12px;font-weight:600;line-height:1.7}
+.oc-warn.red{background:var(--red-soft);color:var(--red);border-color:var(--red)}
+.oc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:13px;margin-top:4px}
+.oc-card,.oc-call{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 15px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:7px;border-inline-start:4px solid var(--line)}
+.oc-card.is-active{border-inline-start-color:var(--green)}
+.oc-card.is-scheduled{border-inline-start-color:var(--amber)}
+.oc-card.is-ended,.oc-card.is-none{border-inline-start-color:var(--black)}
+.oc-card.is-cancelled{border-inline-start-color:var(--red)}
+.oc-card.is-off{opacity:.62}
+.oc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.oc-name{font-weight:700;font-size:15px;line-height:1.4}
+.oc-meta{font-size:12.5px;color:var(--muted);line-height:1.6}
+.oc-muted{color:var(--muted);font-size:12px;font-weight:400}
+.oc-link{font-size:12px;cursor:help}
+.oc-note{font-size:12.5px;background:var(--surface2);border-radius:8px;padding:6px 10px;color:var(--muted)}
+.oc-when{font-size:13px;line-height:1.7;display:flex;flex-direction:column}
+.oc-when span{font-size:12px;color:var(--muted)}
+.oc-when.now{background:var(--green-soft);border-radius:9px;padding:7px 10px}
+.oc-when.dim{color:var(--muted)}
+.oc-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.oc-st,.oc-ct{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.oc-st.active,.oc-ct.confirmed{background:var(--green-soft);color:var(--green)}
+.oc-st.scheduled,.oc-ct.contacted{background:var(--amber-soft);color:var(--amber)}
+.oc-st.ended{background:var(--black-soft);color:var(--black)}
+.oc-st.cancelled,.oc-ct.declined{background:var(--red-soft);color:var(--red)}
+.oc-st.none,.oc-ct.none{background:var(--surface2);color:var(--muted);border:1px dashed var(--line)}
+.oc-tel{display:inline-flex;align-items:center;gap:6px;direction:ltr;unicode-bidi:plaintext;font-weight:700;font-size:13.5px;color:var(--brand-d);background:var(--brand-soft);padding:5px 11px;border-radius:9px;text-decoration:none}
+[data-theme="dark"] .oc-tel{color:var(--brand)}
+.oc-calls{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+.oc-warn-txt{color:var(--amber);font-weight:600}
+.oc-chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);cursor:pointer;padding:6px 4px}
+.oc-who{font-size:13.5px;margin-bottom:10px;color:var(--text);line-height:1.7}
+.oc-hint{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.7}
+.oc-hint.warn{background:var(--amber-soft);color:var(--amber);border-radius:8px;padding:8px 11px;margin:0 0 12px;font-weight:600}
+.oc-hint a,.oc-pick{color:var(--brand-d);font-weight:700}
+[data-theme="dark"] .oc-hint a,[data-theme="dark"] .oc-pick{color:var(--brand)}
+.oc-chips{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 10px}
+.oc-pinfo{font-size:13px;background:var(--green-soft);color:var(--text);border-radius:9px;padding:9px 12px;margin-bottom:12px;line-height:1.8;min-height:20px}
+.oc-pinfo:empty{display:none}
+.oc-pinfo.bad{background:var(--red-soft);color:var(--red)}
+.oc-conf{font-weight:700;margin-top:4px}
+.oc-ferr{background:var(--red-soft);color:var(--red);border-radius:9px;padding:9px 12px;font-size:13px;font-weight:600;line-height:1.7;margin-top:6px}
+.oc-per{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:var(--surface)}
+.oc-per.active{border-color:var(--green);background:var(--green-soft)}
+.oc-per.cancelled{opacity:.7}
+.oc-per-r{font-weight:600;font-size:13.5px}
+.oc-per-s{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.oc-rrange{font-size:13.5px;margin:12px 0}
+.oc-h{font-size:15px;margin:22px 0 8px}
+.oc-tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface)}
+.oc-table{width:100%;border-collapse:collapse;font-size:13px}
+.oc-table th{text-align:start;padding:9px 12px;color:var(--muted);font-size:12px;font-weight:600;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--surface2)}
+.oc-table td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.oc-table tr:last-child td{border-bottom:0}
+.oc-bar{height:7px;border-radius:5px;background:var(--bg2);overflow:hidden;min-width:70px;margin-top:3px}
+.oc-bar i{display:block;height:100%;background:var(--brand);border-radius:5px}
+@media(max-width:700px){
+  .oc-grid,.oc-calls{grid-template-columns:1fr}
+  .oc-tel{padding:10px 14px;font-size:14.5px}
+  .oc-acts .btn{padding:9px 12px;font-size:12.5px}
+  .oc-per{flex-direction:column;align-items:flex-start}
+  .oc-per-s{width:100%;justify-content:space-between}
+  .oc-table th,.oc-table td{padding:8px 9px}
+}
+/* تبويبات الأون كول: لا تُقصّ على الجوال — تمرير أفقي احتياطي + اسم أقصر */
+#oc-tabs{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+#oc-tabs::-webkit-scrollbar{display:none}
+#oc-tabs .tab{white-space:nowrap;flex-shrink:0}
+#oc-tabs .tab i{font-style:normal;font-size:12px;opacity:.75}
+@media(max-width:700px){
+  #oc-tabs{gap:2px}
+  #oc-tabs .tab{padding:9px 10px;font-size:13px}
+  .oc-tw{display:none}
+}

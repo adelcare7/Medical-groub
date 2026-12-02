@@ -372,6 +372,9 @@ const LocalDB = (() => {
             _memDB.doctors  = m.doctors  || [];
             _memDB.branches = m.branches || [];
             _memDB.leaves   = m.leaves   || [];
+            _memDB.oncall_people  = m.oncall_people;
+            _memDB.oncall_periods = m.oncall_periods;
+            _memDB.oncall_calls   = m.oncall_calls;
             _memDB.settings = m.settings || {};
             _memDB._seq     = m._seq     || _memDB._seq;
             _baseMain = raw; _lastMain = raw;
@@ -409,6 +412,9 @@ const LocalDB = (() => {
         _memDB.doctors  = m.doctors  || [];
         _memDB.branches = m.branches || [];
         _memDB.leaves   = m.leaves   || [];
+        _memDB.oncall_people  = m.oncall_people;
+        _memDB.oncall_periods = m.oncall_periods;
+        _memDB.oncall_calls   = m.oncall_calls;
         _memDB.settings = m.settings || {};
         _memDB._seq     = m._seq     || _memDB._seq;
         _baseMain = mRaw; _lastMain = mRaw; changed = true;
@@ -642,6 +648,9 @@ const LocalDB = (() => {
         leaves:   main.leaves   || [],
         settings: main.settings || {},
         _seq:     main._seq     || defSeq,
+        oncall_people:  main.oncall_people,
+        oncall_periods: main.oncall_periods,
+        oncall_calls:   main.oncall_calls,
         audit:    parseRaw(auditSnap.exists ? auditSnap.data() : null, [])
       };
       _lastMain  = JSON.stringify(_mainObj(_memDB));
@@ -683,6 +692,9 @@ const LocalDB = (() => {
             _memDB.doctors  = m.doctors  || [];
             _memDB.branches = m.branches || [];
             _memDB.leaves   = m.leaves   || [];
+            _memDB.oncall_people  = m.oncall_people;
+            _memDB.oncall_periods = m.oncall_periods;
+            _memDB.oncall_calls   = m.oncall_calls;
             _memDB.settings = m.settings || {};
             _memDB._seq     = m._seq     || _memDB._seq;
             _lastMain = raw.data; _baseMain = raw.data;   // أحدث نسخة معروفة على الخادم
@@ -906,6 +918,443 @@ const LocalDB = (() => {
     if (!live.length) return [doc.branch_id];
     return [...new Set(live.map(l => l.secondment_branch_id))];
   }
+
+  // ══════════════════════════════════════════════════════════════════
+  //  الأون كول (On-Call)
+  // ══════════════════════════════════════════════════════════════════
+  //  قسم مستقل عن الدوام عمداً: كون الشخص متاحاً أون كول لا يعني أنه في
+  //  الفرع ولا على رأس الدوام. لذلك لا يقرأ هذا الكود schedule ولا يكتب فيه،
+  //  ولا يمسّ الإجازات ولا الندب ولا أي قسم آخر.
+  //
+  //  ثلاث قوائم داخل مستند main نفسه — فتدخل تلقائياً في القفل التفاؤلي
+  //  وبوابة الإصدار والنسخ الاحتياطية والتصدير والاستعادة بلا أي تعديل على
+  //  مسار الحفظ:  oncall_people · oncall_periods · oncall_calls
+  //  وتُنشأ عند أول كتابة فقط، فتبقى القاعدة الحالية بايتاً ببايت كما هي
+  //  ما لم يُستعمل القسم.
+  //
+  //  الأوقات نصوص "YYYY-MM-DDTHH:MM" بتوقيت الرياض (UTC+3 ثابت بلا توقيت
+  //  صيفي). فعبور منتصف الليل لا يحتاج حالة خاصة: فترة 8م→4ص هي ببساطة
+  //  بداية 20:00 ونهاية 04:00 من اليوم التالي. لا نمرّ على Date المحلي أبداً،
+  //  فلا يتأثر شيء بمنطقة جهاز المستخدم.
+  const OC_TS_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+  const OC_MAX_DAYS = 31;      // سقف يلتقط خطأ السنة (2062 بدل 2026) لا قيداً تشغيلياً
+  const OC_STATE_AR = { scheduled:"مجدول", active:"متاح أون كول", ended:"منتهٍ", cancelled:"ملغى", none:"بلا فترة" };
+  const OC_CONTACT_AR = { none:"لم يتم التواصل", contacted:"تم التواصل", confirmed:"تم التأكيد", declined:"اعتذر" };
+  const OC_KIND_AR = { doctor:"طبيب", nurse:"تمريض" };
+
+  //  دقائق منذ الأصل لنص صالح، وإلا null. يرفض 2026-02-31 و 24:00 وما شابه.
+  function _ocMin(ts) {
+    const m = OC_TS_RE.exec(String(ts == null ? "" : ts));
+    if (!m) return null;
+    const y = +m[1], mo = +m[2], d = +m[3], h = +m[4], mi = +m[5];
+    if (mo < 1 || mo > 12 || h > 23 || mi > 59) return null;
+    const dt = new Date(Date.UTC(y, mo - 1, d, h, mi));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+    return Math.floor(dt.getTime() / 60000);
+  }
+  function _ocNowTS() { return _riyadhTS().slice(0, 16); }
+  function _ocAddDays(dateStr, n) {
+    if (_ocMin(String(dateStr) + "T00:00") === null) return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr));
+    const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + n));
+    const p = x => String(x).padStart(2, "0");
+    return `${dt.getUTCFullYear()}-${p(dt.getUTCMonth() + 1)}-${p(dt.getUTCDate())}`;
+  }
+
+  //  حالة الفترة الآن. البداية شاملة والنهاية غير شاملة: عند 08:00 بالضبط
+  //  تنتهي فترة (…→08:00) وتبدأ التالية (08:00→…) بلا فجوة ولا تداخل.
+  //  بيانات تالفة ⇒ null: لا نخمّن حالة.
+  function _ocPeriodState(p, nowTS) {
+    if (!p) return null;
+    if (p.cancelled) return "cancelled";
+    const s = _ocMin(p.start), e = _ocMin(p.end), n = _ocMin(nowTS);
+    if (s === null || e === null || n === null) return null;
+    if (n < s) return "scheduled";
+    if (n < e) return "active";
+    return "ended";
+  }
+
+  //  حالة الشخص من فتراته: جارية ← مجدولة ← منتهية ← ملغاة ← بلا فترة.
+  function _ocPersonState(periods, nowTS) {
+    let active = null, next = null, last = null, anyCancelled = false;
+    for (const p of (periods || [])) {
+      const st = _ocPeriodState(p, nowTS);
+      if (st === "active")         { if (!active || _ocMin(p.end) > _ocMin(active.end)) active = p; }
+      else if (st === "scheduled") { if (!next   || _ocMin(p.start) < _ocMin(next.start)) next = p; }
+      else if (st === "ended")     { if (!last   || _ocMin(p.end) > _ocMin(last.end)) last = p; }
+      else if (st === "cancelled") anyCancelled = true;
+    }
+    const state = active ? "active" : next ? "scheduled" : last ? "ended" : anyCancelled ? "cancelled" : "none";
+    return { state, current: active, next, last };
+  }
+
+  //  أول فترة غير ملغاة لنفس الشخص تتداخل مع [start,end). المجال نصف مفتوح:
+  //  فترتان متتاليتان (…→08:00 ثم 08:00→…) لا تتعارضان.
+  function _ocFindOverlap(periods, personId, start, end, ignoreId) {
+    const s = _ocMin(start), e = _ocMin(end);
+    if (s === null || e === null) return null;
+    return (periods || []).find(p =>
+      p.person_id === personId && !p.cancelled && p.id !== ignoreId &&
+      _ocMin(p.start) < e && s < _ocMin(p.end)) || null;
+  }
+  function _ocClipMin(p, fromMin, toMin) {
+    const s = _ocMin(p.start), e = _ocMin(p.end);
+    if (s === null || e === null) return 0;
+    return Math.max(0, Math.min(e, toMin) - Math.max(s, fromMin));
+  }
+
+  //  جوال: أرقام عربية-هندية ⇒ لاتينية، يُبقي + في البداية، ويشترط 9–15 رقماً.
+  function _ocPhone(raw) {
+    let s = String(raw == null ? "" : raw).trim();
+    s = s.replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x0660))
+         .replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 0x06F0));
+    const digits = s.replace(/\D/g, "");
+    if (digits.length < 9 || digits.length > 15) return null;
+    return (s.startsWith("+") ? "+" : "") + digits;
+  }
+
+  //  ── الصلاحيات (نفس دلالات _hasPerm/_hasBranch في route) ──────────
+  function _ocHasPerm(sess, perm) {
+    if (!sess || !sess.auth) return false;
+    const p = sess.permissions || [];
+    return p.includes("*") || p.includes(perm);
+  }
+  function _ocHasBranch(sess, bid) {
+    const b = (sess && sess.branches) || [];
+    return b.includes("*") || b.includes(bid) || b.includes(String(bid));
+  }
+  //  إدارة بيانات وفترات شخص فرعه bid: صلاحية الأون كول + نطاق الفرع.
+  function _ocMayManage(sess, bid) {
+    return _ocHasPerm(sess, "oncall_manage") && _ocHasBranch(sess, bid);
+  }
+
+  //  الشخص المرتبط بسجل ممارس: الاسم والتخصص والجوال تُقرأ من سجله حيّةً
+  //  فلا نسخة ثانية تنحرف عنه. الفرع يُخزَّن دائماً لأنه نطاق الصلاحية.
+  function _ocResolve(db, p) {
+    const d = p.doctor_id ? (db.doctors || []).find(x => x.id === p.doctor_id) : null;
+    return { ...p,
+      name:  d ? d.name : p.name,
+      title: d ? (d.specialty || "") : (p.title || ""),
+      phone: d ? (d.phone || "") : (p.phone || ""),
+      linked: !!p.doctor_id, link_missing: !!(p.doctor_id && !d) };
+  }
+
+  //  ── التقارير ────────────────────────────────────────────────────
+  //  q = {from,to,kind,branch_id}؛ التواريخ YYYY-MM-DD والنهاية شاملة.
+  //  الساعات تُقصّ على حدود المدى: فترة 8م→4ص تعبر حدّ اليوم تُحسب منها
+  //  الساعات داخل المدى فقط. الفترات الملغاة لا تدخل الساعات (لم تُنفَّذ)،
+  //  وتُعدّ منفصلة. أما «إنهاء مبكر» فيعدّل النهاية فتُحسب الساعات الفعلية.
+  function _ocReport(db, q, nowTS) {
+    const today = String(nowTS).slice(0, 10);
+    let from = q && q.from, to = q && q.to;
+    if (_ocMin(from + "T00:00") === null) from = today.slice(0, 8) + "01";
+    if (_ocMin(to + "T00:00") === null) to = today;
+    if (from > to) { const t = from; from = to; to = t; }
+    const fromMin = _ocMin(from + "T00:00");
+    const toMin = _ocMin(_ocAddDays(to, 1) + "T00:00");
+    const kind = q && OC_KIND_AR[q.kind] ? q.kind : "";
+    const branchId = q && q.branch_id ? Number(q.branch_id) : null;
+    const bname = id => ((db.branches || []).find(b => b.id === id) || {}).name || "";
+
+    const people = (db.oncall_people || []).filter(p =>
+      (!kind || p.kind === kind) && (!branchId || p.branch_id === branchId));
+    const byId = new Map(people.map(p => [p.id, p]));
+
+    const mk = () => ({ periods: 0, minutes: 0, cancelled: 0, calls: 0, none: 0, contacted: 0, confirmed: 0, declined: 0 });
+    const total = mk(), delays = [];
+    const mPerson = new Map(), mBranch = new Map(), mKind = new Map(), mReq = new Map();
+    const slot = (map, key, init) => { if (!map.has(key)) map.set(key, Object.assign({}, init, mk())); return map.get(key); };
+    ["doctor", "nurse"].forEach(k => { if (!kind || kind === k) slot(mKind, k, { kind: k, label: OC_KIND_AR[k], people: 0 }); });
+    people.forEach(p => {
+      const r = _ocResolve(db, p);
+      slot(mPerson, p.id, { person_id: p.id, name: r.name, kind: p.kind, branch_id: p.branch_id, branch_name: bname(p.branch_id) });
+      slot(mBranch, p.branch_id, { branch_id: p.branch_id, name: bname(p.branch_id), people: 0 }).people++;
+      if (p.active !== false) mKind.get(p.kind).people++;
+    });
+    const targets = p => [total, mPerson.get(p.id), mBranch.get(p.branch_id), mKind.get(p.kind)];
+
+    for (const per of (db.oncall_periods || [])) {
+      const p = byId.get(per.person_id); if (!p) continue;
+      const mins = _ocClipMin(per, fromMin, toMin); if (!mins) continue;
+      targets(p).forEach(t => { if (per.cancelled) t.cancelled++; else { t.periods++; t.minutes += mins; } });
+    }
+    for (const c of (db.oncall_calls || [])) {
+      const p = byId.get(c.person_id); if (!p) continue;
+      const t = _ocMin(c.requested_at);
+      if (t === null || t < fromMin || t >= toMin) continue;
+      const st = OC_CONTACT_AR[c.contact_status] ? c.contact_status : "none";
+      targets(p).forEach(x => { x.calls++; x[st]++; });
+      slot(mReq, c.requesting_branch_id, { branch_id: c.requesting_branch_id, name: bname(c.requesting_branch_id) }).calls++;
+      const a = _ocMin(c.arrival_at);
+      if (a !== null && a >= t) delays.push(a - t);
+    }
+    const rate = (a, b) => b ? a / b : null;
+    const finish = r => Object.assign(r, {
+      hours: Math.round(r.minutes / 6) / 10,
+      response_rate: rate(r.contacted + r.confirmed + r.declined, r.calls),
+      confirm_rate: rate(r.confirmed, r.calls),
+      decline_rate: rate(r.declined, r.calls) });
+    finish(total);
+    total.avg_arrival_min = delays.length ? Math.round(delays.reduce((a, x) => a + x, 0) / delays.length) : null;
+    total.people = people.filter(p => p.active !== false).length;
+    const rows = m => [...m.values()].map(finish).sort((a, b) => b.minutes - a.minutes || b.calls - a.calls);
+    return { range: { from, to }, totals: total, by_kind: rows(mKind), by_branch: rows(mBranch),
+             by_person: rows(mPerson), by_requesting_branch: [...mReq.values()].sort((a, b) => b.calls - a.calls) };
+  }
+
+  //  ── التحقق من المدخلات ───────────────────────────────────────────
+  function _ocCleanPerson(db, b, ex, fail) {
+    const pick = k => (b[k] !== undefined ? b[k] : (ex || {})[k]);
+    const kind = pick("kind");
+    if (!OC_KIND_AR[kind]) fail(400, "نوع الشخص غير صالح — طبيب أو تمريض");
+    if (ex && b.kind !== undefined && b.kind !== ex.kind) fail(400, "لا يمكن تغيير نوع الشخص بعد إنشائه");
+    const branch_id = Number(pick("branch_id"));
+    if (!(db.branches || []).some(x => x.id === branch_id)) fail(400, "الفرع غير موجود");
+    const did = pick("doctor_id") ? Number(pick("doctor_id")) : null;
+    const doc = did ? (db.doctors || []).find(x => x.id === did) : null;
+    if (did && !doc) fail(400, "الممارس المرتبط غير موجود");
+    const name = (doc ? doc.name : String(pick("name") || "")).trim();
+    if (!name) fail(400, "الاسم مطلوب");
+    if (name.length > 80) fail(400, "الاسم طويل — 80 حرفاً كحد أقصى");
+    let title = "", phone = "";
+    if (!doc) {
+      title = String(pick("title") || "").trim();
+      if (title.length > 60) fail(400, "المسمى الوظيفي طويل — 60 حرفاً كحد أقصى");
+      phone = _ocPhone(pick("phone"));
+      if (phone === null) fail(400, "رقم الجوال مطلوب وبصيغة صحيحة (من 9 إلى 15 رقماً)");
+    }
+    const notes = String(pick("notes") || "").trim();
+    if (notes.length > 500) fail(400, "الملاحظات طويلة — 500 حرف كحد أقصى");
+    return { kind, name, title, phone, branch_id, doctor_id: doc ? did : null, notes };
+  }
+  function _ocCleanPeriod(b, ex, fail) {
+    const start = b.start !== undefined ? b.start : (ex || {}).start;
+    const end = b.end !== undefined ? b.end : (ex || {}).end;
+    const s = _ocMin(start), e = _ocMin(end);
+    if (s === null) fail(400, "تاريخ ووقت البداية غير صالح");
+    if (e === null) fail(400, "تاريخ ووقت النهاية غير صالح");
+    if (e <= s) fail(400, "وقت النهاية يجب أن يكون بعد وقت البداية");
+    if (e - s > OC_MAX_DAYS * 1440) fail(400, `مدة الفترة أطول من ${OC_MAX_DAYS} يوماً — تحقق من التاريخ`);
+    const notes = String(b.notes !== undefined ? b.notes : ((ex || {}).notes || "")).trim();
+    if (notes.length > 300) fail(400, "الملاحظات طويلة — 300 حرف كحد أقصى");
+    return { start, end, notes };
+  }
+
+  //  ── الموجّه ──────────────────────────────────────────────────────
+  //  دالة نقية: القاعدة والجلسة تُمرَّران صراحةً، وكذلك log/save/الوقت عند
+  //  الاختبار؛ لا تقرأ الجلسة الحيّة ولا تلمس Firebase، فتُختبر مصفوفة
+  //  الصلاحيات كاملة مباشرة. وهنا بالذات يقع الرفض الفعلي: الواجهة تخفي
+  //  الأزرار فقط، أما أي طلب مخالف فيُرفض هنا مهما كان مصدره.
+  function _ocRoute(db, sess, method, path, body, hooks) {
+    const h = hooks || {};
+    const logFn = h.log || log, saveFn = h.save || save, idFn = h.nextId || nextId;
+    const nowTS = h.now || _ocNowTS();
+    const fail = (status, msg) => { throw Object.assign(new Error(msg), { status }); };
+    if (!sess || !sess.auth) fail(401, "auth");
+
+    const parts = String(path).split("?"), p0 = parts[0], q = {};
+    String(parts[1] || "").split("&").filter(Boolean).forEach(kv => {
+      const i = kv.indexOf("=");
+      try { q[decodeURIComponent(i < 0 ? kv : kv.slice(0, i))] = i < 0 ? "" : decodeURIComponent(kv.slice(i + 1)); } catch (_) {}
+    });
+    const b = body || {}, who = sess.name || "";
+    const bn = id => ((db.branches || []).find(x => x.id === Number(id)) || {}).name || "";
+    const needPerm = perm => { if (!_ocHasPerm(sess, perm)) fail(403, "لا تملك صلاحية لهذا الإجراء"); };
+    const needManage = bid => {
+      needPerm("oncall_manage");
+      if (!_ocHasBranch(sess, bid)) fail(403, `لا تملك صلاحية إدارة الأون كول لفرع ${bn(bid)}`.trim());
+    };
+    const people = () => db.oncall_people || [], periods = () => db.oncall_periods || [], calls = () => db.oncall_calls || [];
+    const personById = id => people().find(x => x.id === Number(id));
+    const ensure = () => { db.oncall_people = db.oncall_people || []; db.oncall_periods = db.oncall_periods || []; db.oncall_calls = db.oncall_calls || []; };
+    const fmt = ts => String(ts || "").replace("T", " ");
+    const clash = c => `تتعارض مع فترة قائمة لنفس الشخص (${fmt(c.start)} ← ${fmt(c.end)})`;
+    const stamp = () => ({ updatedAt: Date.now(), updatedBy: who });
+    const nameOf = p => _ocResolve(db, p).name;
+    const dupOf = (v, selfId) => people().find(x => x.id !== selfId && x.active !== false && (
+      (v.doctor_id && x.doctor_id === v.doctor_id) ||
+      (!v.doctor_id && !x.doctor_id && x.kind === v.kind && x.branch_id === v.branch_id &&
+       SmartSearch.norm(x.name) === SmartSearch.norm(v.name))));
+    const periodAt = (pid, ts) => {
+      const t = _ocMin(ts);
+      return periods().find(p => p.person_id === pid && !p.cancelled && _ocMin(p.start) <= t && t < _ocMin(p.end)) || null;
+    };
+    const wr = (action, id, detail, bid) => { logFn(db, action, "oncall", id, detail, { branch_id: bid }); saveFn(db); };
+
+    // ── القراءة: لأي مستخدم مسجّل (الاطلاع) ──
+    if (method === "GET" && p0 === "/oncall") {
+      const byPerson = {};
+      periods().forEach(p => (byPerson[p.person_id] = byPerson[p.person_id] || []).push(p));
+      const cp = x => x ? { ...x, state: _ocPeriodState(x, nowTS) } : null;
+      const outPeople = people().map(pp => {
+        const st = _ocPersonState(byPerson[pp.id] || [], nowTS);
+        return { ..._ocResolve(db, pp), active: pp.active !== false, state: st.state, state_ar: OC_STATE_AR[st.state],
+                 current: cp(st.current), next: cp(st.next), last: cp(st.last),
+                 periods_count: (byPerson[pp.id] || []).length, can_manage: _ocMayManage(sess, pp.branch_id) };
+      });
+      const pmap = new Map(outPeople.map(p => [p.id, p]));
+      const out = {
+        now: nowTS, people: outPeople,
+        periods: periods().map(p => ({ ...p, state: _ocPeriodState(p, nowTS) })),
+        calls: calls().map(c => {
+          const pp = pmap.get(c.person_id);
+          return { ...c, person_name: pp ? pp.name : "", person_kind: pp ? pp.kind : "",
+                   person_branch_id: pp ? pp.branch_id : null, requesting_branch_name: bn(c.requesting_branch_id),
+                   contact_ar: OC_CONTACT_AR[c.contact_status] || "",
+                   can_edit: _ocHasPerm(sess, "oncall_request") &&
+                             (_ocHasBranch(sess, c.requesting_branch_id) || _ocMayManage(sess, pp && pp.branch_id)) };
+        }),
+        perms: { manage: _ocHasPerm(sess, "oncall_manage"), request: _ocHasPerm(sess, "oncall_request") } };
+      if (q.size) out.size = { bytes: new TextEncoder().encode(JSON.stringify(_mainObj(db))).length, limit: 1048576 };
+      return out;
+    }
+    if (method === "GET" && p0 === "/oncall/report") return _ocReport(db, q, nowTS);
+    if (method === "DELETE") fail(405, "السجلات لا تُحذف: الأشخاص يُوقَفون، والفترات تُلغى، والاستدعاءات تُحدَّث");
+
+    // ── الأشخاص ──
+    if (method === "POST" && p0 === "/oncall/people") {
+      needPerm("oncall_manage");
+      const v = _ocCleanPerson(db, b, null, fail);
+      needManage(v.branch_id);
+      if (dupOf(v, null)) fail(409, "هذا الشخص مسجّل مسبقاً في الأون كول");
+      ensure();
+      const rec = { id: idFn(db, "oncall_people"), ...v, active: true, createdAt: Date.now(), createdBy: who, ...stamp() };
+      db.oncall_people.push(rec);
+      wr("إضافة شخص أون كول", rec.id, `إضافة ${OC_KIND_AR[rec.kind]} "${rec.name}" إلى الأون كول (${bn(rec.branch_id)})`, rec.branch_id);
+      return { ok: true, id: rec.id };
+    }
+    let m = /^\/oncall\/people\/(\d+)$/.exec(p0);
+    if (method === "PUT" && m) {
+      needPerm("oncall_manage");
+      const old = personById(m[1]); if (!old) fail(404, "الشخص غير موجود");
+      needManage(old.branch_id);
+      const v = _ocCleanPerson(db, b, old, fail);
+      if (v.branch_id !== old.branch_id) needManage(v.branch_id);
+      let active = old.active !== false;
+      if (b.active !== undefined) {
+        const want = !!b.active;
+        if (!want && active && periods().some(p => p.person_id === old.id &&
+            ["active", "scheduled"].includes(_ocPeriodState(p, nowTS))))
+          fail(409, "لا يمكن إيقاف شخص لديه فترة جارية أو مجدولة — ألغِها أولاً");
+        active = want;
+      }
+      if (active && dupOf(v, old.id)) fail(409, "هذا الشخص مسجّل مسبقاً في الأون كول");
+      const wasActive = old.active !== false;
+      Object.assign(old, v, { active }, stamp());
+      wr(active === wasActive ? "تعديل شخص أون كول" : (active ? "إعادة تفعيل شخص أون كول" : "إيقاف شخص أون كول"),
+         old.id, `${active === wasActive ? "تعديل بيانات" : (active ? "إعادة تفعيل" : "إيقاف")} "${nameOf(old)}" في الأون كول`, old.branch_id);
+      return { ok: true };
+    }
+
+    // ── الفترات ──
+    if (method === "POST" && p0 === "/oncall/periods") {
+      needPerm("oncall_manage");
+      const person = personById(b.person_id); if (!person) fail(404, "الشخص غير موجود");
+      needManage(person.branch_id);
+      if (person.active === false) fail(409, "الشخص موقوف — أعد تفعيله قبل إضافة فترة");
+      const v = _ocCleanPeriod(b, null, fail);
+      const c = _ocFindOverlap(periods(), person.id, v.start, v.end, null);
+      if (c) fail(409, clash(c));
+      ensure();
+      const rec = { id: idFn(db, "oncall_periods"), person_id: person.id, ...v, cancelled: false, createdAt: Date.now(), createdBy: who, ...stamp() };
+      db.oncall_periods.push(rec);
+      wr("إضافة فترة أون كول", rec.id, `إضافة فترة أون كول لـ "${nameOf(person)}": ${fmt(rec.start)} ← ${fmt(rec.end)}`, person.branch_id);
+      return { ok: true, id: rec.id };
+    }
+    m = /^\/oncall\/periods\/(\d+)(?:\/(cancel|end))?$/.exec(p0);
+    if (m) {
+      needPerm("oncall_manage");
+      const per = periods().find(x => x.id === Number(m[1])); if (!per) fail(404, "الفترة غير موجودة");
+      const person = personById(per.person_id); if (!person) fail(404, "الشخص غير موجود");
+      needManage(person.branch_id);
+      const st = _ocPeriodState(per, nowTS);
+      if (method === "PUT" && !m[2]) {
+        if (st === "cancelled") fail(409, "الفترة ملغاة ولا تُعدَّل");
+        const tChanged = (b.start !== undefined && b.start !== per.start) || (b.end !== undefined && b.end !== per.end);
+        if (st === "ended" && tChanged) fail(409, "الفترة المنتهية جزء من السجل — لا تُعدَّل أوقاتها (الملاحظات فقط)");
+        if (st === "active" && b.start !== undefined && b.start !== per.start)
+          fail(409, "فترة جارية: لا تُغيَّر بدايتها — يمكن تمديدها أو إنهاؤها بتعديل النهاية");
+        const v = _ocCleanPeriod(b, per, fail);
+        const c = _ocFindOverlap(periods(), per.person_id, v.start, v.end, per.id);
+        if (c) fail(409, clash(c));
+        const before = `${fmt(per.start)} ← ${fmt(per.end)}`;
+        Object.assign(per, v, stamp());
+        wr("تعديل فترة أون كول", per.id, `تعديل فترة أون كول لـ "${nameOf(person)}": ${before} ⟵ ${fmt(per.start)} ← ${fmt(per.end)}`, person.branch_id);
+        return { ok: true };
+      }
+      if (method === "POST" && m[2] === "cancel") {
+        if (st === "cancelled") fail(409, "الفترة ملغاة مسبقاً");
+        if (st === "ended") fail(409, "الفترة المنتهية جزء من السجل ولا تُلغى");
+        Object.assign(per, { cancelled: true, cancelled_at: nowTS, cancelled_by: who,
+          cancel_reason: String(b.reason || "").trim().slice(0, 200) }, stamp());
+        wr("إلغاء فترة أون كول", per.id, `إلغاء فترة أون كول لـ "${nameOf(person)}" (${fmt(per.start)} ← ${fmt(per.end)})`, person.branch_id);
+        return { ok: true };
+      }
+      if (method === "POST" && m[2] === "end") {
+        if (st !== "active") fail(409, "الإنهاء المبكر للفترة الجارية فقط");
+        if (_ocMin(nowTS) <= _ocMin(per.start)) fail(409, "الفترة بدأت للتو — ألغِها بدلاً من إنهائها");
+        const before = per.end;
+        Object.assign(per, { end: nowTS }, stamp());
+        wr("إنهاء مبكر لفترة أون كول", per.id, `إنهاء فترة "${nameOf(person)}" مبكراً: ${fmt(before)} ⟵ ${fmt(nowTS)}`, person.branch_id);
+        return { ok: true };
+      }
+    }
+
+    // ── طلبات الاستدعاء ──
+    const cleanCall = (src, ex) => {
+      const g = k => (src[k] !== undefined ? src[k] : (ex || {})[k]);
+      const requested_at = g("requested_at") || nowTS;
+      const rt = _ocMin(requested_at);
+      if (rt === null) fail(400, "تاريخ ووقت الطلب غير صالح");
+      if (rt > _ocMin(nowTS) + 5) fail(400, "وقت الطلب في المستقبل");
+      const contact_status = g("contact_status") || "none";
+      if (!OC_CONTACT_AR[contact_status]) fail(400, "حالة التواصل غير صالحة");
+      let arrival_at = g("arrival_at"); if (arrival_at === "" || arrival_at === undefined) arrival_at = null;
+      if (arrival_at !== null) {
+        const at = _ocMin(arrival_at);
+        if (at === null) fail(400, "وقت الوصول غير صالح");
+        if (at < rt) fail(400, "وقت الوصول قبل وقت الطلب");
+        if (contact_status !== "confirmed") fail(400, "وقت الوصول لا يُسجَّل إلا لطلب مؤكَّد");
+      }
+      const notes = String(g("notes") || "").trim();
+      if (notes.length > 500) fail(400, "الملاحظات طويلة — 500 حرف كحد أقصى");
+      return { requested_at, contact_status, arrival_at, notes };
+    };
+    if (method === "POST" && p0 === "/oncall/calls") {
+      needPerm("oncall_request");
+      const person = personById(b.person_id); if (!person) fail(404, "الشخص غير موجود");
+      if (person.active === false) fail(409, "الشخص موقوف");
+      const rb = Number(b.requesting_branch_id);
+      if (!(db.branches || []).some(x => x.id === rb)) fail(400, "الفرع الطالب غير موجود");
+      if (!_ocHasBranch(sess, rb)) fail(403, "لا تملك صلاحية التسجيل باسم هذا الفرع");
+      const v = cleanCall(b, null);
+      ensure();
+      const link = periodAt(person.id, v.requested_at);
+      const rec = { id: idFn(db, "oncall_calls"), person_id: person.id, period_id: link ? link.id : null,
+                    requesting_branch_id: rb, ...v, createdAt: Date.now(), createdBy: who, ...stamp() };
+      db.oncall_calls.push(rec);
+      wr("تسجيل استدعاء أون كول", rec.id, `طلب استدعاء "${nameOf(person)}" من فرع ${bn(rb)} — ${OC_CONTACT_AR[rec.contact_status]}`, person.branch_id);
+      return { ok: true, id: rec.id };
+    }
+    m = /^\/oncall\/calls\/(\d+)$/.exec(p0);
+    if (method === "PUT" && m) {
+      needPerm("oncall_request");
+      const c = calls().find(x => x.id === Number(m[1])); if (!c) fail(404, "طلب الاستدعاء غير موجود");
+      const person = personById(c.person_id);
+      if (!_ocHasBranch(sess, c.requesting_branch_id) && !_ocMayManage(sess, person && person.branch_id))
+        fail(403, "لا تملك صلاحية تعديل هذا الطلب — للفرع الطالب أو لفرع الشخص المطلوب");
+      const v = cleanCall(b, c);
+      const prev = c.contact_status;
+      Object.assign(c, v, { period_id: person ? ((periodAt(person.id, v.requested_at) || {}).id || null) : null }, stamp());
+      wr("تحديث استدعاء أون كول", c.id,
+         `تحديث استدعاء "${person ? nameOf(person) : ""}": ${OC_CONTACT_AR[prev] || ""}${prev !== c.contact_status ? " ⟵ " + OC_CONTACT_AR[c.contact_status] : ""}`,
+         person && person.branch_id);
+      return { ok: true };
+    }
+
+    fail(404, "مسار غير معروف");
+  }
+
   const _shiftKeyOf = (st, en) => `${st}-${en}`;
   // تسميات قديمة (morning/evening) — لأي سجل أُنشئ قبل هذا التعديل
   const SHIFT_LABEL = { morning:"صباحي", evening:"مسائي" };
@@ -1252,6 +1701,11 @@ const LocalDB = (() => {
     if(autoArchiveExpired(db)) _needSave = true;
     // يُحفظ فقط ضمن طلب تعديل — لا كتابة إطلاقاً عند القراءة
     if(_needSave && _isWrite) save(db);
+
+    // الأون كول: منطق مستقل في _ocRoute — الصلاحيات تُفرض هناك لا في الواجهة
+    if (path === "/oncall" || path.startsWith("/oncall/") || path.startsWith("/oncall?")) {
+      return _ocRoute(db, sess, method, path, body);
+    }
 
     // AUTH — الدخول صار عبر Firebase Authentication (LocalDB.signIn).
     // أُزيل مسار /login القديم: كان يقبل رمزاً مشتركاً ورموز PIN مخزَّنة
@@ -1815,14 +2269,19 @@ const LocalDB = (() => {
     // نسخة تلقائية من البيانات الحالية قبل الاستبدال
     const ts=new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);
     _writeSnapshot('pre_restore_'+ts,null,{kind:'pre',action:'نسخة أمان قبل استيراد ملف'}).catch(e=>console.error('[Adelcare] pre-restore snapshot:',e));
-    const db={doctors:data.doctors||[],branches:data.branches||[],leaves:data.leaves||[],audit:data.audit||[],settings:data.settings||{},_seq:data._seq||{doctors:200,branches:10,leaves:50,audit:100}};
+    const db={doctors:data.doctors||[],branches:data.branches||[],leaves:data.leaves||[],oncall_people:data.oncall_people,oncall_periods:data.oncall_periods,oncall_calls:data.oncall_calls,audit:data.audit||[],settings:data.settings||{},_seq:data._seq||{doctors:200,branches:10,leaves:50,audit:100}};
     save(db);
   }
 
   return {
     // سطح مكشوف للاختبارات فقط — دوال خالصة تعمل على كائن يُمرَّر إليها،
     // لا تقرأ ولا تكتب في قاعدة البيانات الحيّة.
-    __contract: { ARCHIVE_AFTER_DAYS, _editBranchesOf, _isSecRec, _parseISODate, _daysSince, autoArchiveExpired, clearAutoArchive },
+    // الأون كول للواجهة: دوال نقية بلا وصول للقاعدة (حالة الفترة، التداخل، ...)
+    oncall: { stateAr: OC_STATE_AR, contactAr: OC_CONTACT_AR, kindAr: OC_KIND_AR, maxDays: OC_MAX_DAYS,
+              minutes: _ocMin, findOverlap: _ocFindOverlap, periodState: _ocPeriodState, phone: _ocPhone },
+    __contract: { _ocMin, _ocAddDays, _ocPeriodState, _ocPersonState, _ocFindOverlap, _ocClipMin, _ocPhone,
+                  _ocHasPerm, _ocHasBranch, _ocMayManage, _ocResolve, _ocReport, _ocRoute, OC_MAX_DAYS,
+                  ARCHIVE_AFTER_DAYS, _editBranchesOf, _isSecRec, _parseISODate, _daysSince, autoArchiveExpired, clearAutoArchive },
     call: (m,p,b)=>{ if(m==="GET"&&p==="/export-db"){const s=getSession();if(!s.auth)throw Object.assign(new Error("يرجى تسجيل الدخول أولاً"),{status:401,isAuth:true});if(!_permOk(s,"settings_access"))throw Object.assign(new Error("لا تملك صلاحية لهذا الإجراء"),{status:403});return exportDB();} if(m==="POST"&&p==="/import-db"){const s=getSession();if(!s.auth)throw Object.assign(new Error("يرجى تسجيل الدخول أولاً"),{status:401,isAuth:true});if(!_permOk(s,"settings_access"))throw Object.assign(new Error("لا تملك صلاحية لهذا الإجراء"),{status:403});importDB(b);return{ok:true};} if(m==="GET"&&p==="/snapshots"){const s=getSession();if(!s.auth)throw Object.assign(new Error("يرجى تسجيل الدخول أولاً"),{status:401,isAuth:true});if(!_permOk(s,"settings_access"))throw Object.assign(new Error("لا تملك صلاحية لهذا الإجراء"),{status:403});const coll=_snapColl();if(!coll)return Promise.resolve({snapshots:[]});return _readSnapIndex().then(list=>({snapshots:list}));} if(m==="POST"&&p==="/snapshot-now"){const s=getSession();if(!s.auth)throw Object.assign(new Error("يرجى تسجيل الدخول أولاً"),{status:401,isAuth:true});if(!_permOk(s,"settings_access"))throw Object.assign(new Error("لا تملك صلاحية لهذا الإجراء"),{status:403});const coll=_snapColl();if(!coll)throw new Error("النسخ الاحتياطية غير متاحة حالياً");const id='manual_'+new Date().toISOString().replace(/[:.]/g,'-').slice(0,23);return _writeSnapshot(id,null,{kind:'manual',action:(b&&b.note)||'نسخة يدوية',user:(s.name||"")}).then(()=>({ok:true,id}));} if(m==="POST"&&p==="/restore-snapshot"){const s=getSession();if(!s.auth)throw Object.assign(new Error("يرجى تسجيل الدخول أولاً"),{status:401,isAuth:true});if(!_permOk(s,"settings_access"))throw Object.assign(new Error("لا تملك صلاحية لهذا الإجراء"),{status:403});return (async()=>{const coll=_snapColl();if(!coll)throw new Error("النسخ التلقائية غير متاحة حالياً");const ts=new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);await _writeSnapshot('pre_restore_'+ts,null,{kind:'pre',action:'نسخة أمان قبل الاستعادة',user:(s.name||"")});const snap=await coll.doc(b.id).get();if(!snap.exists||!snap.data().data)throw new Error("النسخة غير موجودة");const main=JSON.parse(snap.data().data);const db={...main,audit:(_memDB&&_memDB.audit)||[]};log(db,"استعادة نسخة تلقائية: "+b.id,"settings");save(db);return{ok:true};})();} return call(m,p,b); }, reset: async()=>{ const s=getSession(); if(!s.auth) throw Object.assign(new Error("يرجى تسجيل الدخول أولاً"),{status:401,isAuth:true}); if(!_permOk(s,"settings_access")) throw Object.assign(new Error("لا تملك صلاحية لهذا الإجراء"),{status:403}); const ts=new Date().toISOString().replace(/[:.]/g,'-').slice(0,19); try{ await _writeSnapshot('pre_reset_'+ts,null,{kind:'pre',action:'نسخة أمان قبل التصفير',user:(s.name||"")}); }catch(e){ console.error('[Adelcare] pre-reset snapshot:', e); } const fresh=JSON.parse(JSON.stringify({doctors:SEED.doctors,branches:SEED.branches,leaves:[],settings:SEED.settings,audit:[],_seq:SEED._seq||{doctors:200,branches:10,leaves:50,audit:100}})); _memDB=fresh; await _writeAllSections(fresh); }, resync: ()=>_forceResync(),
     // ── الكاشف: يقارن أرقام المراجعة بأحدث نسخة احتياطية ──────────────
     // رقم المراجعة لا ينقص أبداً في التشغيل السليم، والنسخة مستند كُتب في
