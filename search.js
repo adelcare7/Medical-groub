@@ -937,6 +937,9 @@ const LocalDB = (() => {
   //  بداية 20:00 ونهاية 04:00 من اليوم التالي. لا نمرّ على Date المحلي أبداً،
   //  فلا يتأثر شيء بمنطقة جهاز المستخدم.
   const OC_TS_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+  //  الاستدعاءات (طلب/تواصل/تأكيد/اعتذار/سجل) والتقارير أُوقفت: لا تُقرأ ولا تُكتب من أي مسار.
+  //  الكود والبيانات المخزَّنة (oncall_calls) باقيان كما هما بلا حذف، وتشغيلها مجدداً بتغيير هذا الثابت.
+  const OC_CALLS_ON = false;
   const OC_MAX_DAYS = 31;      // الافتراضي؛ يُعدَّل من إعدادات الأون كول. سقف يلتقط خطأ السنة
   const OC_STATE_AR = { scheduled:"لم يبدأ", active:"متاح الآن", ended:"انتهى", cancelled:"ملغى", none:"بلا فترة" };
   //  مفاتيح الحالة محفوظة كما هي في البيانات؛ التسمية وحدها تتغيّر: none هي «طلب استدعاء».
@@ -1190,6 +1193,7 @@ const LocalDB = (() => {
   //  الأزرار فقط، أما أي طلب مخالف فيُرفض هنا مهما كان مصدره.
   function _ocRoute(db, sess, method, path, body, hooks) {
     const h = hooks || {};
+    const callsOn = h.calls !== undefined ? !!h.calls : OC_CALLS_ON;
     const logFn = h.log || log, saveFn = h.save || save, idFn = h.nextId || nextId;
     const nowTS = h.now || _ocNowTS();
     const fail = (status, msg) => { throw Object.assign(new Error(msg), { status }); };
@@ -1241,7 +1245,7 @@ const LocalDB = (() => {
       const out = {
         now: nowTS, people: outPeople, max_days: _ocMaxDays(db),
         periods: periods().map(p => ({ ...p, state: _ocPeriodState(p, nowTS) })),
-        calls: calls().map(c => {
+        calls: !callsOn ? [] : calls().map(c => {
           const pp = pmap.get(c.person_id);
           return { ...c, person_name: pp ? pp.name : "", person_kind: pp ? pp.kind : "",
                    person_branch_id: pp ? pp.branch_id : null, requesting_branch_name: bn(c.requesting_branch_id),
@@ -1258,6 +1262,7 @@ const LocalDB = (() => {
     }
     //  التقارير والإعدادات صفحة واحدة تفتحها أيقونة الإعدادات: لا يدخلها إلا من يملك oncall_manage،
     //  وتنفيذ الاستدعاء وحده لا يكفي. الواجهة تخفي الأيقونة فقط؛ الرفض الفعلي هنا.
+    if (!callsOn && (p0 === "/oncall/report" || /^\/oncall\/calls(\/|$)/.test(p0))) fail(410, "ميزة الاستدعاءات والتقارير متوقفة");
     if (method === "GET" && p0 === "/oncall/report") { needPerm("oncall_manage"); return _ocReport(db, q, nowTS); }
 
     // ── الإعدادات: لمن يملك oncall_manage، وتعديل صلاحيات المستخدمين لمن يملك معها users_manage ──

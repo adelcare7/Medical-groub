@@ -252,7 +252,6 @@ const App = (() => {
     {key:"users_manage",label:"إدارة المستخدمين"},
     {key:"audit_view",label:"عرض سجل العمليات"},
     {key:"oncall_manage",label:"إدارة الأون كول: إضافة الأطباء والتمريض وتعديل بياناتهم وأوقاتهم وأيام توفرهم (ضمن فروع المستخدم)"},
-    {key:"oncall_request",label:"تنفيذ الاستدعاء: تسجيل طلبات الاستدعاء وتحديث حالاتها بلا تعديل بيانات الأشخاص (باسم فروع المستخدم)"},
   ];
   const hasPerm = (u, perm) => { if(!u||!u.auth) return false; const p=u.permissions||[]; return p.includes("*")||p.includes(perm); };
   const can = (perm) => hasPerm(state.user, perm);
@@ -3290,14 +3289,11 @@ const App = (() => {
   const hw=h===1?"ساعة":h===2?"ساعتان":h<=10?`${h} ساعات`:`${h} ساعة`;return r?`${hw} و${r} دقيقة`:hw;}
   const ocDur=(a,b)=>{const x=OC.minutes(a),y=OC.minutes(b);return(x==null||y==null)?"":ocMinText(y-x);};
   const ocLeft=(end)=>ocMinText(OC.minutes(end)-OC.minutes(ocData.oc.now));
-  const ocPct=(x)=>x==null?"—":Math.round(x*100)+"%";
   const ocBadge=(st)=>`<span class="oc-st ${st}">${OC_ICON[st]||""} ${esc(OC.stateAr[st]||"")}</span>`;
-  const ocCt=(st)=>`<span class="oc-ct ${st}">${esc(OC.contactAr[st]||"")}</span>`;
   const ocTel=(ph)=>ph?`<a class="oc-tel" href="tel:${esc(ph)}" dir="ltr">📞 ${esc(ph)}</a>`:`<span class="oc-muted">لا يوجد رقم جوال</span>`;
   // الأزرار تتبع النطاق الفعلي الذي يُرجعه الخادم (يشمل تجاوزات الإعدادات) لا صلاحيات الجلسة المخزَّنة
   const ocIn=(list,id)=>!!list&&(list.includes("*")||list.includes(id)||list.includes(String(id)));
   const ocManageBranches=(branches)=>{const p=ocData.oc.perms;return p.manage?branches.filter(b=>ocIn(p.manage_branches,b.id)):[];};
-  const ocRequestBranches=(branches)=>{const p=ocData.oc.perms;return p.request?branches.filter(b=>ocIn(p.request_branches,b.id)):[];};
   const ocFindPerson=(id)=>ocData.oc.people.find(p=>p.id==id);
   const ocPeriodsOf=(id)=>ocData.oc.periods.filter(p=>p.person_id==id);
   const ocOpts=(arr,sel,all)=>(all?`<option value="">${all}</option>`:"")+arr.map(([v,l])=>`<option value="${esc(v)}" ${String(sel)===String(v)?"selected":""}>${esc(l)}</option>`).join("");
@@ -3315,18 +3311,16 @@ const App = (() => {
 
   // بطاقة المتاحين الآن: الأوضح والأسرع للاستدعاء — الاسم والجوال والمتبقي وزر التسجيل
   function ocNowCard(p,bname){
-  const canReq=ocData.oc.perms.request&&ocRequestBranches(ocData.branches).length;
   return `<div class="oc-card oc-nowcard is-active" data-oc-id="${p.id}">
   <div class="oc-top"><div class="oc-name">${esc(p.name)}${ocLink(p)}</div>${ocBadge("active")}</div>
   <div class="oc-meta">${esc(OC.kindAr[p.kind]||"")} · ${esc(p.title||"—")} · ${esc(bname[p.branch_id]||"—")}</div>
   <div class="oc-until">⏱ حتى <b>${ocDay(p.current.end)} · ${ocTime(p.current.end)}</b><span>متبقي ${ocLeft(p.current.end)}</span></div>
   <div class="oc-meta">${ocRange(p.current.start,p.current.end)}</div>
   <div class="oc-bigtel">${ocTel(p.phone)}</div>
-  <div class="oc-acts">${canReq?`<button class="btn btn-primary btn-sm" data-oc-act="call" data-id="${p.id}">📞 تسجيل استدعاء</button>`:""}
-  <button class="btn btn-ghost btn-xs" data-oc-act="history" data-id="${p.id}">الفترات (${p.periods_count})</button></div></div>`;}
+  <div class="oc-acts"><button class="btn btn-ghost btn-xs" data-oc-act="history" data-id="${p.id}">الفترات (${p.periods_count})</button></div></div>`;}
 
   function ocCard(p,bname){
-  const canReq=ocData.oc.perms.request&&p.active&&ocRequestBranches(ocData.branches).length,mine=p.can_manage&&p.active;
+  const mine=p.can_manage&&p.active;
   return `<div class="oc-card is-${p.active?p.state:"off"}" data-oc-id="${p.id}">
   <div class="oc-top"><div class="oc-name">${esc(p.name)}${ocLink(p)}</div>
   ${p.active?ocBadge(p.state):`<span class="oc-st none">موقوف</span>`}</div>
@@ -3337,7 +3331,6 @@ const App = (() => {
   <div class="oc-acts">
   ${mine?`<button class="btn btn-primary btn-xs" data-oc-act="period" data-id="${p.id}">＋ فترة</button>`:""}
   <button class="btn btn-ghost btn-xs" data-oc-act="history" data-id="${p.id}">الفترات (${p.periods_count})</button>
-  ${canReq?`<button class="btn btn-ghost btn-xs" data-oc-act="call" data-id="${p.id}">📞 تسجيل استدعاء</button>`:""}
   ${p.can_manage?`<button class="btn btn-ghost btn-xs" data-oc-act="edit" data-id="${p.id}">✎ تعديل</button>`:""}
   </div></div>`;}
 
@@ -3377,48 +3370,34 @@ const App = (() => {
   return `${d.getUTCFullYear()}-${z(d.getUTCMonth()+1)}-${z(d.getUTCDate())}T${z(d.getUTCHours())}:${z(d.getUTCMinutes())}`;};
   const ocRoundUp=(ts)=>{const m=OC.minutes(ts);return m==null?ts:ocFromMin(Math.ceil(m/30)*30);};
 
-  // ── شخص أون كول (إضافة / تعديل) ──
-  async function ocPersonForm(kind,id){
+  // ── شخص أون كول (إضافة / تعديل): نموذج واحد — النوع والاسم والجوال والفرع ──
+  function ocPersonForm(kind0,id){
   const p=id?ocFindPerson(id):null,branches=ocManageBranches(ocData.branches);
   if(!branches.length&&!p){toast("🔒 لا تملك صلاحية إدارة الأون كول لأي فرع","warn");return;}
-  const {doctors}=await api("/doctors");
-  const label=(d)=>`${d.name} — ${d.specialty||"—"} (#${d.id})`;
-  const byLabel=new Map(doctors.map(d=>[label(d),d]));
-  let linked=p&&p.doctor_id?(doctors.find(d=>d.id===p.doctor_id)||null):null;
-  const kw=kind==="doctor"?"طبيب":"ممرض/ة",bset=new Set(branches.map(b=>b.id));
+  const bset=new Set(branches.map(b=>b.id)),linked=!!(p&&p.doctor_id);
   const bl=p&&!bset.has(p.branch_id)?[...branches,ocData.branches.find(b=>b.id===p.branch_id)].filter(Boolean):branches;
+  let kind=p?p.kind:(kind0||"doctor");
   const body=`<form id="ocf" autocomplete="off">
-  <div class="field"><label>🔗 ربط بسجل في «الممارسون» (اختياري)</label>
-  <input id="oc-link" list="oc-dl" placeholder="اكتب اسم الممارس للبحث..." value="${linked?esc(label(linked)):""}">
-  <datalist id="oc-dl">${doctors.map(d=>`<option value="${esc(label(d))}"></option>`).join("")}</datalist>
-  <div class="oc-hint" id="oc-hint"></div></div>
-  <div class="field"><label>الاسم *</label><input id="oc-name" name="name" value="${esc(p?p.name:"")}"></div>
+  <div class="field"><label>النوع *</label>${p?`<div><b>${esc(OC.kindAr[kind]||"")}</b> <span class="oc-muted">— لا يتغيّر بعد الإضافة</span></div>`:ocSeg("oc-kind",[["doctor","👨‍⚕️ طبيب"],["nurse","🩺 تمريض"]],kind)}</div>
+  <div class="field"><label>الاسم *</label><input id="oc-name" value="${esc(p?p.name:"")}" ${linked?"disabled":""}></div>
   <div class="grid2">
-  <div class="field"><label>${kind==="doctor"?"التخصص / المسمى الوظيفي":"المسمى الوظيفي"}</label><input id="oc-title" name="title" value="${esc(p?p.title:"")}" placeholder="${kind==="doctor"?"مثال: باطنية":"مثال: ممرض"}"></div>
-  <div class="field"><label>رقم الجوال *</label><input id="oc-phone" name="phone" dir="ltr" inputmode="tel" value="${esc(p?p.phone:"")}" placeholder="05xxxxxxxx"></div></div>
-  <div class="field"><label>الفرع التابع له *</label><select name="branch_id" id="oc-br">${ocOpts(bl.map(b=>[b.id,b.name]),p?p.branch_id:"")}</select></div>
-  <div class="field"><label>ملاحظات (اختياري)</label><textarea name="notes" rows="2">${esc(p?p.notes:"")}</textarea></div>
-  ${p?`<label class="oc-chk"><input type="checkbox" name="active" ${p.active?"checked":""}> نشط — إلغاء التحديد يوقفه عن القوائم مع بقاء سجله وفتراته</label>`:""}
+  <div class="field"><label>رقم الجوال *</label><input id="oc-phone" dir="ltr" inputmode="tel" value="${esc(p?p.phone:"")}" placeholder="05xxxxxxxx" ${linked?"disabled":""}></div>
+  <div class="field"><label>الفرع *</label><select id="oc-br">${ocOpts(bl.map(b=>[b.id,b.name]),p?p.branch_id:"")}</select></div></div>
+  ${linked?`<div class="oc-hint">🔗 مرتبط بسجل في «الممارسون» — الاسم والجوال يُقرآن من سجله.</div>`:""}
+  <div class="field"><label>التخصص / المسمى (اختياري)</label><input id="oc-title" value="${esc(p?p.title:"")}" ${linked?"disabled":""}></div>
+  <div class="field"><label>ملاحظات (اختياري)</label><textarea id="oc-notes" rows="2">${esc(p?p.notes:"")}</textarea></div>
+  ${p?`<label class="oc-chk"><input type="checkbox" id="oc-active" ${p.active?"checked":""}> نشط — إلغاء التحديد يوقفه عن القوائم مع بقاء سجله وفتراته</label>`:`<div class="oc-hint">بعد الحفظ تُفتح نافذة تحديد أوقات الأون كول لهذا الشخص.</div>`}
   <div id="oc-ferr" class="oc-ferr" style="display:none"></div></form>`;
-  openModal({title:p?`تعديل — ${p.name}`:`إضافة ${kw} إلى الأون كول`,bodyHTML:body,footHTML:ocFoot(),onMount:(m)=>{
+  openModal({title:p?`تعديل — ${p.name}`:"إضافة إلى الأون كول",bodyHTML:body,footHTML:ocFoot(),onMount:(m)=>{
   m.querySelector("[data-oc-close]").onclick=closeModal;
-  const nm=m.querySelector("#oc-name"),ti=m.querySelector("#oc-title"),ph=m.querySelector("#oc-phone"),br=m.querySelector("#oc-br"),hint=m.querySelector("#oc-hint");
-  const applyLink=()=>{const on=!!linked;[nm,ti,ph].forEach(x=>x.disabled=on);
-  if(on){nm.value=linked.name;ti.value=linked.specialty||"";ph.value=linked.phone||"";
-  if(!p&&[...br.options].some(o=>+o.value===linked.branch_id))br.value=linked.branch_id;
-  hint.innerHTML=`✅ مرتبط بسجل الممارس — الاسم والتخصص والجوال تُقرأ من سجله ولا تتكرر${linked.phone?"":" · <b>لا يوجد جوال في سجله</b>"}`;}
-  else hint.textContent="عند الربط تُؤخذ بيانات الاسم والتخصص والجوال من سجله فلا تتكرر.";};
-  applyLink();
-  m.querySelector("#oc-link").oninput=(e)=>{const d=byLabel.get(e.target.value);if(d){linked=d;applyLink();}else if(!e.target.value&&linked){linked=null;applyLink();}};
-  let t;nm.oninput=()=>{clearTimeout(t);t=setTimeout(()=>{if(linked||p)return;const q=ocNorm(nm.value);if(q.length<3){hint.textContent="عند الربط تُؤخذ بيانات الاسم والتخصص والجوال من سجله فلا تتكرر.";return;}
-  const hits=doctors.filter(d=>ocNorm(d.name).includes(q)).slice(0,3);
-  hint.innerHTML=hits.length?`يوجد في الممارسين: ${hits.map(d=>`<a href="#" class="oc-pick" data-l="${esc(label(d))}">${esc(d.name)}</a>`).join(" · ")} — اضغط للربط وتجنّب التكرار`:"";},150);};
-  hint.onclick=(e)=>{const a=e.target.closest(".oc-pick");if(!a)return;e.preventDefault();linked=byLabel.get(a.dataset.l);m.querySelector("#oc-link").value=a.dataset.l;applyLink();};
-  m.querySelector("#oc-save").onclick=(ev)=>{const f=m.querySelector("#ocf"),fd=new FormData(f);
-  const b={kind,branch_id:+fd.get("branch_id"),notes:fd.get("notes")||""};
-  if(linked)b.doctor_id=linked.id;else{b.doctor_id=null;b.name=nm.value;b.title=ti.value;b.phone=ph.value;}
-  if(p)b.active=!!f.querySelector('[name="active"]').checked;
-  ocSend(m,ev.currentTarget,p?`/oncall/people/${p.id}`:"/oncall/people",p?"PUT":"POST",b,p?"✅ تم تحديث البيانات":"✅ تمت الإضافة إلى الأون كول");};}});}
+  const k=m.querySelector("#oc-kind");if(k)k.onclick=(e)=>{const b=e.target.closest("[data-k]");if(!b)return;kind=b.dataset.k;k.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));};
+  m.querySelector("#oc-save").onclick=async(ev)=>{const v=(sel)=>m.querySelector(sel).value;
+  const b={kind,branch_id:+v("#oc-br"),notes:v("#oc-notes")};
+  if(linked)b.doctor_id=p.doctor_id;else{b.doctor_id=null;b.name=v("#oc-name");b.title=v("#oc-title");b.phone=v("#oc-phone");}
+  if(p){b.active=!!m.querySelector("#oc-active").checked;return ocSend(m,ev.currentTarget,`/oncall/people/${p.id}`,"PUT",b,"✅ تم تحديث البيانات");}
+  const btn=ev.currentTarget;btn.disabled=true;ocFormErr(m,"");
+  try{const r=await api("/oncall/people",{method:"POST",body:b});closeModal();toast("✅ تمت الإضافة — حدّد الآن أوقات الأون كول","ok");await go("oncall");setTimeout(()=>ocPeriodForm(r.id,null),260);}  // بعد انتهاء إغلاق النافذة (150ms) وإلا مسحها closeModal
+  catch(e){ocFormErr(m,e.message||"تعذّر الحفظ");btn.disabled=false;}};}});}
 
   // ── فترة أون كول (إضافة / تعديل / تمديد / إلغاء) ──
   function ocPeriodForm(personId,periodId){
@@ -3478,108 +3457,6 @@ const App = (() => {
   const a=m.querySelector("#oc-hadd");if(a)a.onclick=()=>ocPeriodForm(personId,null);
   m.querySelectorAll("[data-per]").forEach(b=>b.onclick=()=>ocPeriodForm(personId,+b.dataset.per));}});}
 
-  // ── سجل استدعاء + مراحله ──
-  const ocEv=(h)=>h.event==="request"?"طُلب الاستدعاء":h.event==="legacy"?"مسجَّل قبل تفعيل السجل":h.event==="status"?`الحالة: ${OC.contactAr[h.from]||""} ← ${OC.contactAr[h.status]||""}`:`تحديث: ${(h.changes||[]).join("، ")}`;
-  const ocHistList=(c)=>`<div class="oc-hist">${(c.history||[]).slice().reverse().map(h=>`<div class="oc-h-row"><span class="oc-h-t">${ocDay(h.at)} · ${ocTime(h.at)}</span><span>${ocCt(h.status)} ${esc(ocEv(h))}</span><span class="oc-muted">بواسطة ${esc(h.by||"—")}</span></div>`).join("")}</div>`;
-  function ocSteps(st){const idx={none:0,contacted:1,confirmed:2,declined:2}[st]||0;
-  const fin=st==="declined"?"اعتذر":st==="confirmed"?"تم التأكيد":"تم التأكيد أو اعتذر";
-  return `<div class="oc-steps">${[["طلب استدعاء",0],["تم التواصل",1],[fin,2]].map(([l,i])=>`<span class="oc-step ${i<idx?"done":i===idx?"cur "+st:""}">${i<idx?"✓ ":""}${l}</span>`).join("")}</div>`;}
-  const OC_QUICK={contacted:["✅ تم التواصل","btn-primary"],confirmed:["👍 تم التأكيد","btn-primary"],declined:["✋ اعتذر","btn-ghost"]};
-
-  // ── طلب استدعاء (تسجيل / تحديث بالتسلسل) ──
-  function ocCallForm({personId,callId}){
-  const oc=ocData.oc,c=callId?oc.calls.find(x=>x.id==callId):null,reqB=ocRequestBranches(ocData.branches);
-  const person=c?ocFindPerson(c.person_id):(personId?ocFindPerson(personId):null);
-  if(!c&&!reqB.length){toast("🔒 لا تملك صلاحية تسجيل طلبات الاستدعاء","warn");return;}
-  const bn=(id)=>(ocData.branches.find(b=>b.id===id)||{}).name||"";
-  const grp=(k,t)=>{const l=oc.people.filter(x=>x.active&&x.kind===k);return l.length?`<optgroup label="${t}">${l.map(x=>`<option value="${x.id}" ${person&&person.id===x.id?"selected":""}>${esc(x.name)} — ${esc(x.title||"")} · ${esc(bn(x.branch_id))} [${esc(OC.stateAr[x.state])}]</option>`).join("")}</optgroup>`:"";};
-  const who=(c||person)?`<div class="oc-who"><b>${esc((person||{}).name||c.person_name)}</b> · ${c?`طلبه فرع ${esc(c.requesting_branch_name)}`:esc((person||{}).title||"")}</div>`
-  :`<div class="field"><label>الشخص المطلوب *</label><select id="oc-cp"><option value="">— اختر —</option>${grp("doctor","الأطباء")}${grp("nurse","التمريض")}</select></div>`;
-  const opts=c?[c.contact_status].concat(c.next_statuses||[]):[];
-  const body=`<form id="ocf">${who}
-  ${c?ocSteps(c.contact_status):`<div class="oc-hint">يبدأ الطلب بحالة «${esc(OC.contactAr.none)}»، ثم تُحدَّث حالته خطوةً بخطوة: ${esc(OC.contactAr.contacted)} ← ${esc(OC.contactAr.confirmed)} أو ${esc(OC.contactAr.declined)}. وكل تحديث يُسجَّل بوقته واسم من نفّذه.</div>`}
-  ${c?"":`<div class="field"><label>الفرع الذي طلبه *</label><select id="oc-cb">${ocOpts(reqB.map(b=>[b.id,b.name]),"")}</select></div>`}
-  <div id="oc-chint"></div>
-  <div class="field"><label>تاريخ ووقت الطلب *</label><input type="datetime-local" id="oc-cat" value="${esc(c?c.requested_at:oc.now)}"></div>
-  ${c?`<div class="field"><label>حالة التواصل</label><select id="oc-cst">${ocOpts(opts.map(k=>[k,OC.contactAr[k]]),c.contact_status)}</select>
-  ${(c.next_statuses||[]).length?"":`<div class="oc-hint">لا خطوة تالية لهذه الحالة.</div>`}</div>
-  <div class="field"><label>وقت الوصول (بعد التأكيد)</label><input type="datetime-local" id="oc-arr" value="${esc(c.arrival_at||"")}"></div>`:""}
-  <div class="field"><label>ملاحظات</label><textarea id="oc-cn" rows="2">${esc(c?c.notes:"")}</textarea></div>
-  <div id="oc-ferr" class="oc-ferr" style="display:none"></div>
-  ${c?`<div class="oc-h-title">سجل الاستدعاء</div>${ocHistList(c)}`:""}</form>`;
-  openModal({title:c?"تحديث طلب الاستدعاء":"تسجيل طلب استدعاء",bodyHTML:body,footHTML:ocFoot(),onMount:(m)=>{
-  m.querySelector("[data-oc-close]").onclick=closeModal;
-  const st=m.querySelector("#oc-cst"),arr=m.querySelector("#oc-arr"),sel=m.querySelector("#oc-cp"),hint=m.querySelector("#oc-chint");
-  const sync=()=>{if(!st)return;const on=st.value==="confirmed";arr.disabled=!on;if(!on)arr.value="";};if(st){st.onchange=sync;sync();}
-  const warn=()=>{const pid=sel?+sel.value:(person&&person.id),pp=pid&&ocFindPerson(pid);
-  hint.innerHTML=pp&&pp.state!=="active"?`<div class="oc-hint warn">⚠️ ${esc(pp.name)} ليس متاحاً الآن (${esc(OC.stateAr[pp.state])}) — يمكنك التسجيل مع ذلك، وسيظهر الطلب «خارج فترات الأون كول».</div>`:"";};
-  if(sel)sel.onchange=warn;warn();
-  m.querySelector("#oc-save").onclick=(ev)=>{const b={requested_at:m.querySelector("#oc-cat").value,notes:m.querySelector("#oc-cn").value};
-  if(c){b.contact_status=st.value;b.arrival_at=arr.value||null;ocSend(m,ev.currentTarget,`/oncall/calls/${c.id}`,"PUT",b,"✅ تم تحديث الطلب");}
-  else{b.person_id=sel?+sel.value:person.id;b.requesting_branch_id=+m.querySelector("#oc-cb").value;
-  if(!b.person_id){ocFormErr(m,"اختر الشخص المطلوب");return;}
-  ocSend(m,ev.currentTarget,"/oncall/calls","POST",b,"✅ سُجّل طلب الاستدعاء");}};}});}
-
-  // ── التقارير ──
-  function ocPresetRange(p){const t=_todayStr();
-  if(p==="today")return [t,t];
-  if(p==="week")return [ocAdd(t,-6),t];
-  if(p==="month")return [t.slice(0,8)+"01",t];
-  if(p==="lastmonth"){const first=t.slice(0,8)+"01",last=ocAdd(first,-1);return [last.slice(0,8)+"01",last];}
-  return [ocS.rfrom||t,ocS.rto||t];}
-  function ocTable(cols,rows,foot){
-  return `<div class="oc-tablewrap"><table class="oc-table"><thead><tr>${cols.map(c=>`<th>${c.h}</th>`).join("")}</tr></thead>
-  <tbody>${rows.length?rows.map(r=>`<tr>${cols.map(c=>`<td>${c.f(r)}</td>`).join("")}</tr>`).join(""):`<tr><td colspan="${cols.length}" class="oc-muted" style="text-align:center">لا بيانات في هذا المدى</td></tr>`}</tbody></table></div>${foot||""}`;}
-  const ocBar=(v,max)=>`<div class="oc-bar"><i style="width:${max?Math.max(2,Math.round(v/max*100)):0}%"></i></div>`;
-
-  function ocReportHTML(r){
-  const T=r.totals,bhMax=Math.max(0,...r.by_branch.map(b=>b.hours)),TOP=25,pp=r.by_person.filter(x=>x.periods||x.calls||x.cancelled);
-  const reqMax=Math.max(0,...r.by_requesting_branch.map(b=>b.calls));
-  return `<div class="oc-rrange">📅 من <b>${r.range.from}</b> إلى <b>${r.range.to}</b></div>
-  <div class="stats">
-  <div class="stat s-brand"><div class="v">${T.periods}</div><div class="l">فترات الأون كول</div></div>
-  <div class="stat s-green"><div class="v">${T.hours}</div><div class="l">ساعات الأون كول</div></div>
-  <div class="stat s-black"><div class="v">${T.cancelled}</div><div class="l">فترات ملغاة</div></div>
-  <div class="stat s-amber"><div class="v">${T.calls}</div><div class="l">طلبات الاستدعاء</div></div>
-  <div class="stat s-green"><div class="v">${ocPct(T.response_rate)}</div><div class="l">معدل الاستجابة</div></div>
-  <div class="stat s-green"><div class="v">${ocPct(T.confirm_rate)}</div><div class="l">معدل التأكيد</div></div>
-  <div class="stat s-red"><div class="v">${ocPct(T.decline_rate)}</div><div class="l">معدل الاعتذار</div></div>
-  <div class="stat s-brand"><div class="v" style="font-size:19px;padding-top:6px">${T.avg_arrival_min==null?"—":ocMinText(T.avg_arrival_min)}</div><div class="l">متوسط زمن الوصول</div></div></div>
-  <div class="oc-note-top">معدل الاستجابة = (تم التواصل + تم التأكيد + اعتذر) ÷ كل الطلبات · معدل التأكيد = المؤكَّدة ÷ كل الطلبات · الساعات تُحسب ضمن المدى فقط (الفترة التي تعبر حدّه تُقصّ) ولا تشمل الملغاة.</div>
-  <h3 class="oc-h">حسب النوع</h3>
-  ${ocTable([{h:"النوع",f:r=>esc(r.label)},{h:"أشخاص نشطون",f:r=>r.people},{h:"فترات",f:r=>r.periods},{h:"ساعات",f:r=>r.hours},{h:"استدعاءات",f:r=>r.calls},{h:"مؤكَّدة",f:r=>r.confirmed},{h:"معدل التأكيد",f:r=>ocPct(r.confirm_rate)}],r.by_kind)}
-  <h3 class="oc-h">توزيع الأون كول حسب الفروع</h3>
-  ${ocTable([{h:"الفرع",f:r=>esc(r.name)},{h:"أشخاص",f:r=>r.people},{h:"فترات",f:r=>r.periods},{h:"ساعات",f:r=>`<div>${r.hours}</div>${ocBar(r.hours,bhMax)}`},{h:"استدعاءات",f:r=>r.calls},{h:"معدل التأكيد",f:r=>ocPct(r.confirm_rate)}],r.by_branch)}
-  <h3 class="oc-h">حسب الأطباء والتمريض</h3>
-  ${ocTable([{h:"الاسم",f:r=>esc(r.name)},{h:"النوع",f:r=>esc(OC.kindAr[r.kind]||"")},{h:"الفرع",f:r=>esc(r.branch_name)},{h:"فترات",f:r=>r.periods},{h:"ساعات",f:r=>r.hours},{h:"استدعاءات",f:r=>r.calls},{h:"مؤكَّدة",f:r=>r.confirmed},{h:"اعتذر",f:r=>r.declined}],pp.slice(0,TOP),
-  pp.length>TOP?`<div class="oc-muted" style="margin-top:6px">يُعرض أعلى ${TOP} من ${pp.length} — ضيّق التقرير بالفرع أو النوع لرؤية البقية.</div>`:"")}
-  <h3 class="oc-h">طلبات الاستدعاء حسب الفرع الطالب</h3>
-  ${ocTable([{h:"الفرع الطالب",f:r=>esc(r.name)},{h:"الطلبات",f:r=>`<div>${r.calls}</div>${ocBar(r.calls,reqMax)}`}],r.by_requesting_branch)}`;}
-
-
-  // ── التقارير (داخل الإعدادات): الفرع والشخص والنوع والفترة ──
-  function drawReports(box){
-  const branches=ocData.branches,custom=ocS.rpreset==="custom";
-  const people=ocData.oc.people.filter(p=>(!ocS.rkind||p.kind===ocS.rkind)&&(!ocS.rbranch||String(p.branch_id)===ocS.rbranch)).sort((a,b)=>(a.name||"").localeCompare(b.name||"","ar"));
-  if(ocS.rperson&&!people.some(p=>String(p.id)===ocS.rperson))ocS.rperson="";
-  box.innerHTML=`<div class="toolbar">
-  <select class="select-mini" id="oc-rp">${ocOpts([["today","اليوم"],["week","آخر 7 أيام"],["month","هذا الشهر"],["lastmonth","الشهر الماضي"],["custom","فترة مخصّصة"]],ocS.rpreset)}</select>
-  <span id="oc-rcustom" style="display:${custom?"inline-flex":"none"};gap:6px;align-items:center"><input type="date" class="select-mini" id="oc-rf" value="${esc(ocS.rfrom||_todayStr())}"> ← <input type="date" class="select-mini" id="oc-rt" value="${esc(ocS.rto||_todayStr())}"></span>
-  <select class="select-mini" id="oc-rk">${ocOpts([["doctor","الأطباء"],["nurse","التمريض"]],ocS.rkind,"الأطباء والتمريض")}</select>
-  <select class="select-mini" id="oc-rb">${ocOpts(branches.map(b=>[b.id,b.name]),ocS.rbranch,"كل الفروع")}</select>
-  <select class="select-mini" id="oc-rpers">${ocOpts(people.map(p=>[p.id,p.name]),ocS.rperson,"كل الأطباء والتمريض")}</select></div>
-  <div id="oc-rep"></div>`;
-  const load=async()=>{const [f,t]=ocPresetRange(ocS.rpreset);
-  const qs=`from=${f}&to=${t}`+(ocS.rkind?`&kind=${ocS.rkind}`:"")+(ocS.rbranch?`&branch_id=${ocS.rbranch}`:"")+(ocS.rperson?`&person_id=${ocS.rperson}`:"");
-  try{box.querySelector("#oc-rep").innerHTML=ocReportHTML(await api("/oncall/report?"+qs));}catch(e){box.querySelector("#oc-rep").innerHTML=`<div class="empty">❌ ${esc(e.message)}</div>`;}};
-  const $b=(s)=>box.querySelector(s);
-  $b("#oc-rp").onchange=(e)=>{ocS.rpreset=e.target.value;$b("#oc-rcustom").style.display=ocS.rpreset==="custom"?"inline-flex":"none";load();};
-  $b("#oc-rf").onchange=(e)=>{ocS.rfrom=e.target.value;load();};$b("#oc-rt").onchange=(e)=>{ocS.rto=e.target.value;load();};
-  // تغيير النوع أو الفرع يعيد بناء قائمة الأشخاص فلا يبقى شخص خارج التصفية
-  $b("#oc-rk").onchange=(e)=>{ocS.rkind=e.target.value;drawReports(box);};$b("#oc-rb").onchange=(e)=>{ocS.rbranch=e.target.value;drawReports(box);};
-  $b("#oc-rpers").onchange=(e)=>{ocS.rperson=e.target.value;load();};
-  load();}
-
   // ── الإعدادات ──
   async function ocPut(path,body,okMsg){try{await api(path,{method:"PUT",body});if(okMsg)toast(okMsg,"ok");return true;}catch(e){toast("❌ "+e.message,"err");return false;}}
   const ocSeg=(id,items,cur)=>`<div class="oc-seg" id="${id}">${items.map(([k,l])=>`<button type="button" class="${cur===k?"on":""}" data-k="${k}">${l}</button>`).join("")}</div>`;
@@ -3592,7 +3469,6 @@ const App = (() => {
   const box=$("#oc-body");
   box.innerHTML=`<div id="oc-sbody"></div>`;
   const sb=$("#oc-sbody");
-  if(ocS.sub==="reports")return drawReports(sb);
   let st;try{st=await api("/oncall/settings");}catch(e){sb.innerHTML=`<div class="empty">❌ ${esc(e.message)}</div>`;return;}
   if(ocS.sub==="general")return drawGeneral(sb,st);
   drawPerms(sb,st);}
@@ -3601,8 +3477,8 @@ const App = (() => {
   function drawPerms(sb,st){
   const me=st.me,mine=`<div class="oc-me"><b>صلاحياتي</b>
   <div>${me.manage?"✅":"⛔"} إدارة الأون كول — ${me.manage?esc(ocBrNames(me.manage_branches)):"غير متاحة"}</div>
-  <div>${me.request?"✅":"⛔"} تنفيذ الاستدعاء — ${me.request?esc(ocBrNames(me.request_branches)):"غير متاحة"}</div></div>`;
-  if(!st.admin){sb.innerHTML=`${mine}<div class="oc-hint">تُمنح الصلاحيات وتُسحب من مدير المستخدمين: «إدارة الأون كول» لإضافة الأطباء والتمريض وتعديل أوقاتهم، و«تنفيذ الاستدعاء» لتسجيل الطلبات وتحديث حالاتها — وهما منفصلتان، ولكلٍّ نطاق فروعه.</div>`;return;}
+</div>`;
+  if(!st.admin){sb.innerHTML=`${mine}<div class="oc-hint">تُمنح الصلاحيات وتُسحب من مدير المستخدمين: «إدارة الأون كول» لإضافة الأطباء والتمريض وتعديل أوقاتهم وبياناتهم، ولها نطاق فروعها.</div>`;return;}
   sb.innerHTML=`${mine}${ocSeg("oc-pm",[["user","حسب المستخدم"],["branch","حسب الفرع"]],ocS.pmode)}<div id="oc-pbody"></div>`;
   $("#oc-pm").onclick=(e)=>{const b=e.target.closest("[data-k]");if(!b)return;ocS.pmode=b.dataset.k;drawSettings();};
   const pb=$("#oc-pbody");
@@ -3616,7 +3492,7 @@ const App = (() => {
   ${on?`<div class="oc-brs" data-u="${esc(u.id)}" data-k="${k}">${ocData.branches.map(b=>`<label class="oc-br"><input type="checkbox" data-b="${b.id}" ${set.has(b.id)?"checked":""}> ${esc(b.name)}</label>`).join("")}
   ${over?`<button type="button" class="btn btn-ghost btn-xs" data-reset="${k}" data-u="${esc(u.id)}">↺ فروعه العامة</button><span class="oc-muted">نطاق مخصّص للأون كول</span>`:`<span class="oc-muted">فروعه العامة</span>`}</div>`:""}</div>`;};
   return `<div class="oc-user ${u.active?"":"off"}"><div class="oc-user-h"><b>${esc(u.name)}</b><span class="oc-muted">${esc(u.email||"")}${u.active?"":" · موقوف"}</span></div>
-  ${row("manage","إدارة الأون كول")}${row("request","تنفيذ الاستدعاء")}</div>`;}).join("")||`<div class="empty">لا مستخدمين</div>`;
+  ${row("manage","إدارة الأون كول")}</div>`;}).join("")||`<div class="empty">لا مستخدمين</div>`;
   pb.onchange=async(e)=>{const i=e.target;let ok=false;
   if(i.dataset.p){ok=await ocPut(`/oncall/settings/users/${encodeURIComponent(i.dataset.u)}`,{[i.dataset.p]:i.checked},"✅ تم تحديث الصلاحية");}
   else if(i.dataset.b){const box=i.closest(".oc-brs"),u=users.find(x=>x.id===box.dataset.u),k=box.dataset.k,set=ocSet(u[k+"_branches"]);
@@ -3626,10 +3502,10 @@ const App = (() => {
   }else{
   const cur=ocS.pbranch||String((ocData.branches[0]||{}).id||"");ocS.pbranch=cur;const bid=+cur;
   pb.innerHTML=`<div class="toolbar"><select class="select-mini" id="oc-pb">${ocOpts(ocData.branches.map(b=>[b.id,b.name]),cur)}</select><span class="oc-muted">من يستطيع التعامل مع أون كول هذا الفرع</span></div>
-  <div class="oc-tablewrap"><table class="oc-table"><thead><tr><th>المستخدم</th><th>يدير الأون كول</th><th>ينفّذ الاستدعاء</th></tr></thead><tbody>
-  ${users.filter(u=>u.active&&!u.wildcard&&u.role!=="super_admin").map(u=>{const m=u.manage&&ocSet(u.manage_branches).has(bid),r=u.request&&ocSet(u.request_branches).has(bid);
+  <div class="oc-tablewrap"><table class="oc-table"><thead><tr><th>المستخدم</th><th>يدير الأون كول</th></tr></thead><tbody>
+  ${users.filter(u=>u.active&&!u.wildcard&&u.role!=="super_admin").map(u=>{const m=u.manage&&ocSet(u.manage_branches).has(bid);
   return `<tr><td>${esc(u.name)}<div class="oc-muted">${esc(u.email||"")}</div></td>
-  <td><input type="checkbox" data-u="${esc(u.id)}" data-k="manage" ${m?"checked":""}></td><td><input type="checkbox" data-u="${esc(u.id)}" data-k="request" ${r?"checked":""}></td></tr>`;}).join("")||`<tr><td colspan="3" class="oc-muted" style="text-align:center">لا مستخدمين</td></tr>`}</tbody></table></div>
+  <td><input type="checkbox" data-u="${esc(u.id)}" data-k="manage" ${m?"checked":""}></td></tr>`;}).join("")||`<tr><td colspan="2" class="oc-muted" style="text-align:center">لا مستخدمين</td></tr>`}</tbody></table></div>
   <div class="oc-hint">المدير الرئيسي ومن يملك كل الصلاحيات لا يظهرون هنا — يتعاملون مع كل الفروع. التحديد يمنح الصلاحية ويضيف هذا الفرع إلى نطاق الأون كول للمستخدم دون المساس بفروعه في بقية الأقسام.</div>`;
   $("#oc-pb").onchange=(e)=>{ocS.pbranch=e.target.value;drawSettings();};
   pb.onchange=async(e)=>{const i=e.target;if(!i.dataset.u)return;const u=users.find(x=>x.id===i.dataset.u),k=i.dataset.k,set=ocSet(u[k+"_branches"]);
@@ -3659,25 +3535,27 @@ const App = (() => {
   const kb=oc.size?Math.round(oc.size.bytes/1024):0,lim=oc.size?Math.round(oc.size.limit/1024):1024;
   const sizeWarn=oc.size&&oc.size.bytes>oc.size.limit*0.68&&(can("settings_access")||oc.perms.manage||oc.perms.admin)
   ?`<div class="oc-warn ${oc.size.bytes>oc.size.limit*0.88?"red":""}">⚠️ حجم قاعدة البيانات ${kb} كيلوبايت من ${lim} — الحد الأقصى للمستند في Firebase. عند الاقتراب منه يتعذّر الحفظ لكل الأقسام؛ راجع إدارة النظام قبل أن يمتلئ.</div>`:"";
-  const tabs=[["now",`🟢 المتاحون الآن <i></i>`],["all",`الكل <i></i>`],["doctor",`الأطباء <i></i>`],["nurse",`التمريض <i></i>`],["calls","📞 الاستدعاءات"]];
+  const tabs=[["now",`🟢 المتاحون الآن <i></i>`],["all",`الكل <i></i>`],["doctor",`الأطباء <i></i>`],["nurse",`التمريض <i></i>`]];
   if(!tabs.some(t=>t[0]===ocS.tab))ocS.tab="now";
   $("#content").innerHTML=`${sizeWarn}
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
   <div><div class="page-title">الأون كول (On-Call)</div><div class="page-sub" id="oc-sub"></div></div>
-  ${oc.perms.manage?'<button class="icon-btn" id="go-ocset" title="إعدادات الأون كول" style="font-size:18px">⚙️</button>':""}</div>
+  <div style="display:flex;gap:8px;align-items:center">${ocManageBranches(branches).length?'<button class="btn btn-primary btn-sm" id="oc-add">＋ إضافة</button>':""}
+  ${oc.perms.manage?'<button class="icon-btn" id="go-ocset" title="إعدادات الأون كول" style="font-size:18px">⚙️</button>':""}</div></div>
   <div class="oc-note-top">الأون كول منفصل عن جداول الدوام: كون الشخص «متاح الآن» يعني أن اليوم والساعة الحاليين داخل فترة أون كول مسجّلة له، لا أنه موجود في الفرع أو على رأس الدوام.</div>
   <div class="tabs" id="oc-tabs" style="margin:14px 0">${tabs.map(([k,l])=>`<button class="tab ${ocS.tab===k?"on":""}" data-tab="${k}">${l}</button>`).join("")}</div>
   <div id="oc-body"></div>`;
   ocHeaderCounts();
   const goS=$("#go-ocset");if(goS)goS.onclick=()=>go("oncallset");
+  const addB=$("#oc-add");if(addB)addB.onclick=()=>ocPersonForm(ocS.tab==="nurse"?"nurse":"doctor",null);
   $("#oc-tabs").onclick=(e)=>{const b=e.target.closest("[data-tab]");if(!b)return;ocS.tab=b.dataset.tab;
   document.querySelectorAll("#oc-tabs .tab").forEach(x=>x.classList.toggle("on",x===b));drawBody();};
 
   const drawBody=()=>{ocTick=null;const t=ocS.tab;
-  if(t==="now")drawNow();else if(t==="all"||t==="doctor"||t==="nurse")drawPeople(t);else if(t==="calls")drawCalls();else drawNow();};
+  if(t==="now")drawNow();else if(t==="all"||t==="doctor"||t==="nurse")drawPeople(t);else drawNow();};
 
   const bindActs=(list,kind)=>{list.onclick=(e)=>{const b=e.target.closest("[data-oc-act]");if(!b)return;const id=+b.dataset.id,a=b.dataset.ocAct;
-  if(a==="period")ocPeriodForm(id,null);else if(a==="history")ocHistory(id);else if(a==="call")ocCallForm({personId:id});else if(a==="edit")ocPersonForm(ocFindPerson(id).kind,id);};};
+  if(a==="period")ocPeriodForm(id,null);else if(a==="history")ocHistory(id);else if(a==="edit")ocPersonForm(ocFindPerson(id).kind,id);};};
 
   // ── المتاحون الآن: العرض الأول والأسرع للاستدعاء ──
   function drawNow(){
@@ -3701,16 +3579,14 @@ const App = (() => {
 
   // ── الكل / الأطباء / التمريض ──
   function drawPeople(kind){
-  const mine=ocManageBranches(branches),all=ocData.oc.people.filter(p=>kind==="all"||p.kind===kind);
+  const all=ocData.oc.people.filter(p=>kind==="all"||p.kind===kind);
   const titles=[...new Set(all.map(p=>p.title).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ar"));
-  const addBtns=!mine.length?"":kind==="all"?`<button class="btn btn-primary btn-sm" data-oc-add="doctor">＋ إضافة طبيب</button><button class="btn btn-ghost btn-sm" data-oc-add="nurse">＋ إضافة ممرض/ة</button>`
-  :`<button class="btn btn-primary btn-sm" data-oc-add="${kind}">＋ إضافة ${kind==="doctor"?"طبيب":"ممرض/ة"}</button>`;
   $("#oc-body").innerHTML=`<div class="toolbar">
   <input class="search-input toolbar-search" id="oc-q" style="border-radius:var(--r-s);padding:9px 14px" placeholder="ابحث: اسم، جوال، تخصص، فرع..." value="${esc(ocS.q)}">
   <select class="select-mini" id="oc-fbranch">${ocOpts(branches.map(b=>[b.id,b.name]),ocS.branch,"كل الفروع")}</select>
   <select class="select-mini" id="oc-ftitle">${ocOpts(titles.map(t=>[t,t]),ocS.title,kind==="nurse"?"كل المسميات":"كل التخصصات")}</select>
   <select class="select-mini" id="oc-fstatus">${ocOpts([["active","متاح الآن"],["scheduled","لم يبدأ"],["ended","انتهى"],["cancelled","ملغى"],["none","بلا فترة"],["off","موقوف"]],ocS.status,"كل الحالات")}</select>
-  <label class="oc-chk"><input type="checkbox" id="oc-finactive" ${ocS.inactive?"checked":""}> إظهار الموقوفين</label>${addBtns}</div>
+  <label class="oc-chk"><input type="checkbox" id="oc-finactive" ${ocS.inactive?"checked":""}> إظهار الموقوفين</label></div>
   <div class="oc-grid" id="oc-list"></div>`;
   const list=$("#oc-list");
   const draw=()=>{const arr=ocFilterPeople(kind,bname);
@@ -3719,57 +3595,16 @@ const App = (() => {
   let t;$("#oc-q").oninput=(e)=>{ocS.q=e.target.value;clearTimeout(t);t=setTimeout(draw,80);};
   [["#oc-fbranch","branch"],["#oc-ftitle","title"],["#oc-fstatus","status"]].forEach(([s,k])=>$(s).onchange=(e)=>{ocS[k]=e.target.value;draw();});
   $("#oc-finactive").onchange=(e)=>{ocS.inactive=e.target.checked;draw();};
-  document.querySelectorAll("[data-oc-add]").forEach(b=>b.onclick=()=>ocPersonForm(b.dataset.ocAdd,null));
   bindActs(list);
   // تحديث الحالات تلقائياً مع الساعة: يعيد رسم القائمة فقط فلا يضيع التركيز ولا الفلاتر
   ocTick=async()=>{try{await ocRefresh();draw();}catch(_){}};}
-
-  // ── الاستدعاءات: مراحل وتحديث بنقرة وسجل ──
-  function drawCalls(){
-  const oc=ocData.oc,reqB=ocRequestBranches(branches);
-  $("#oc-body").innerHTML=`<div class="toolbar">
-  <input class="search-input toolbar-search" id="oc-cq" style="border-radius:var(--r-s);padding:9px 14px" placeholder="ابحث باسم الشخص أو الملاحظات..." value="${esc(ocS.cq)}">
-  <select class="select-mini" id="oc-ckind">${ocOpts([["doctor","أطباء"],["nurse","تمريض"]],ocS.ckind,"الأطباء والتمريض")}</select>
-  <select class="select-mini" id="oc-cbranch">${ocOpts(branches.map(b=>[b.id,b.name]),ocS.cbranch,"الفروع")}</select>
-  <select class="select-mini" id="oc-cstatus">${ocOpts(Object.entries(OC.contactAr),ocS.cstatus,"كل حالات التواصل")}</select>
-  ${reqB.length?`<button class="btn btn-primary btn-sm" id="oc-cadd">＋ تسجيل طلب استدعاء</button>`:""}</div>
-  <div class="oc-calls" id="oc-clist"></div>`;
-  const list=$("#oc-clist");
-  const draw=()=>{const q=ocNorm(ocS.cq);
-  const arr=oc.calls.filter(c=>(!ocS.ckind||c.person_kind===ocS.ckind)&&(!ocS.cbranch||String(c.requesting_branch_id)===ocS.cbranch)&&
-  (!ocS.cstatus||c.contact_status===ocS.cstatus)&&(!q||ocNorm(c.person_name+" "+c.notes).includes(q)))
-  .sort((a,b)=>a.requested_at<b.requested_at?1:-1).slice(0,300);
-  list.innerHTML=arr.length?arr.map(c=>{
-  const waited=c.arrival_at?OC.minutes(c.arrival_at)-OC.minutes(c.requested_at):null,last=(c.history||[]).slice(-1)[0]||{};
-  return `<div class="oc-call">
-  <div class="oc-top"><div class="oc-name">${esc(c.person_name||"—")} <span class="oc-muted">${esc(OC.kindAr[c.person_kind]||"")} · ${esc(bname[c.person_branch_id]||"")}</span></div>${ocCt(c.contact_status)}</div>
-  ${ocSteps(c.contact_status)}
-  <div class="oc-meta">طلبه فرع <b>${esc(c.requesting_branch_name||"—")}</b> · ${ocDay(c.requested_at)} · ${ocTime(c.requested_at)}</div>
-  <div class="oc-meta">${c.arrival_at?`✅ وصل ${ocDay(c.arrival_at)} · ${ocTime(c.arrival_at)} (بعد ${ocMinText(waited)})`:"لم يُسجَّل وقت وصول"}
-   · ${c.period_id?"ضمن فترة أون كول":`<span class="oc-warn-txt">⚠️ خارج فترات الأون كول</span>`}</div>
-  <div class="oc-meta">آخر تحديث: ${ocDay(last.at)} · ${ocTime(last.at)} بواسطة ${esc(last.by||"—")}</div>
-  ${c.notes?`<div class="oc-note">${esc(c.notes)}</div>`:""}
-  <div class="oc-acts">
-  ${c.can_edit?(c.next_statuses||[]).map(k=>`<button class="btn ${OC_QUICK[k][1]} btn-xs" data-oc-act="cnext" data-id="${c.id}" data-to="${k}">${OC_QUICK[k][0]}</button>`).join(""):""}
-  ${c.can_edit?`<button class="btn btn-ghost btn-xs" data-oc-act="cedit" data-id="${c.id}">✎ تفاصيل</button>`:""}
-  <button class="btn btn-ghost btn-xs" data-oc-act="chist" data-id="${c.id}">🕘 السجل (${(c.history||[]).length})</button></div>
-  <div class="oc-hist-box" id="oc-hb-${c.id}" style="display:none">${ocHistList(c)}</div></div>`;}).join("")
-  :`<div class="empty"><div class="big">📞</div>${oc.calls.length?"لا نتائج مطابقة":"لا طلبات استدعاء مسجّلة بعد"}</div>`;};
-  draw();
-  let t;$("#oc-cq").oninput=(e)=>{ocS.cq=e.target.value;clearTimeout(t);t=setTimeout(draw,80);};
-  [["#oc-ckind","ckind"],["#oc-cbranch","cbranch"],["#oc-cstatus","cstatus"]].forEach(([s,k])=>$(s).onchange=(e)=>{ocS[k]=e.target.value;draw();});
-  if($("#oc-cadd"))$("#oc-cadd").onclick=()=>ocCallForm({});
-  list.onclick=async(e)=>{const b=e.target.closest("[data-oc-act]");if(!b)return;const id=+b.dataset.id,a=b.dataset.ocAct;
-  if(a==="cedit")ocCallForm({callId:id});
-  else if(a==="chist"){const box=$(`#oc-hb-${id}`);box.style.display=box.style.display==="none"?"block":"none";}
-  else if(a==="cnext"){b.disabled=true;if(await ocPut(`/oncall/calls/${id}`,{contact_status:b.dataset.to},"✅ سُجّل التحديث بوقته واسمك")){await ocRefresh();draw();}else b.disabled=false;}};}
 
   drawBody();
   };
 
   // ── صفحة إعدادات الأون كول (بأسلوب «إدارة الممارسين»): أيقونة ⚙️ ← صفحة مستقلة ──
   // الصلاحيات والتقارير وإعدادات الفترات هنا فقط. تُفتح بصلاحية oncall_manage وحدها،
-  // وتنفيذ الاستدعاء لا يفتحها. الحجب هنا للاستعمال؛ والرفض الفعلي في طبقة البيانات.
+  // ولا يفتحها غيرها. الحجب هنا للاستعمال؛ والرفض الفعلي في طبقة البيانات.
   routes.oncallset=async()=>{
   shell(`<div class="loader"><div class="spin"></div></div>`);
   let oc,branches;
@@ -3777,11 +3612,11 @@ const App = (() => {
   catch(e){toast("❌ "+e.message,"err");go("oncall");return;}
   if(!oc.perms.manage){toast("🔒 لا تملك صلاحية لإعدادات الأون كول","warn");go("oncall");return;}
   ocData={oc,branches};ocTick=null;
-  if(!["perms","reports","general"].includes(ocS.sub))ocS.sub="perms";
-  const tabs=[["perms","🔐 الصلاحيات"],["reports","📊 التقارير"],["general","⚙️ إعدادات الفترات"]];
+  if(!["perms","general"].includes(ocS.sub))ocS.sub="perms";
+  const tabs=[["perms","🔐 الصلاحيات"],["general","⚙️ إعدادات الفترات"]];
   $("#content").innerHTML=`
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap">
-  <div><div class="page-title">إعدادات الأون كول</div><div class="page-sub">الصلاحيات · التقارير · إعدادات الفترات</div></div>
+  <div><div class="page-title">إعدادات الأون كول</div><div class="page-sub">الصلاحيات · إعدادات الفترات</div></div>
   <button class="btn btn-ghost btn-sm" id="ocs-exit">← العودة للأون كول</button></div>
   <div class="tabs" id="ocs-tabs" style="margin-bottom:16px">${tabs.map(([k,l])=>`<button class="tab ${ocS.sub===k?"on":""}" data-tab="${k}">${l}</button>`).join("")}</div>
   <div id="oc-body"></div>`;
